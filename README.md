@@ -1,14 +1,27 @@
 # 知新 FreshScope
 
-追踪浙江省成品油价格和 Claude / GPT 模型数据的轻量网页应用。网站使用 Cloudflare Pages，数据 API 由 Cloudflare Worker 和 D1 提供；油价由本机脚本读取官网后手动同步到 D1，模型目录、评测、价格和历史快照统一来自 Artificial Analysis 并保存在 D1。
+知新 FreshScope 提供浙江省成品油零售限价查询，以及 Anthropic Claude 和 OpenAI GPT 文本模型的能力与成本对比。前端部署在 Cloudflare Pages，数据 API 由 Cloudflare Worker 提供，油价记录和模型目录快照存放在 D1。
+
+[打开 FreshScope](https://fresh-scope.pages.dev)
+
+## 浙江油价
+
+- 首页展示 92 号汽油、95 号汽油和 0 号柴油的当前零售限价、较上次调价的变化和近期走势，同时显示最新调价公告日期及最近一次成功同步时间。
+- 价格走势图可切换油品和年份。年份同时用于筛选调价记录，记录会列出公告日期、生效时间及官方原文链接。
+- 年度汇总统计上调、下调和不作调整的次数，并按公告间价差分别累计各油品的上调和下调金额，单位为元/升。
+
+在本机运行采集脚本，可将浙江省发改委发布的油价公告同步到 D1。
 
 ## 模型观察
 
-“模型”页面从 Artificial Analysis 的公开模型排行榜读取 Anthropic Claude 与 OpenAI GPT 文本模型，展示评测能力、每任务成本、性价比、输入与输出价格、上下文长度和输出速度。价格图横轴为对数刻度的每任务成本，纵轴按当前系列的 Intelligence Index 数据范围显示；只展示至少两个有效模型组成的系列，推理档位用线连接，悬停或聚焦圆点可查看详情。公司筛选同时影响图表和模型列表；单模型勾选只影响图表。
+模型目录和评测数据来自 Artificial Analysis 公开排行榜，包含能力指数、每任务成本、输入与输出价格、上下文长度和输出速度。
+
+- **能力与任务成本**图以每任务成本为横轴（美元，对数刻度），以能力指数（Intelligence Index）为纵轴。图中只显示至少有两个已勾选且具备有效指标的模型系列，系列内的推理档位以实线连接。「各预算最强」虚线标出当前图中各预算可达到的最高能力指数。可以按模型名称或 ID 搜索并勾选图表模型，悬停或聚焦圆点可查看详情。
+- **模型性价比排名**按能力指数除以每任务成本计算性价比，支持设置「能力指数大于」筛选条件。桌面端点击表头排序，手机端使用卡片上方的排序控件。公司筛选同时用于图表和排名，图表模型勾选及排名的能力指数筛选分别用于各自区域。
 
 打开模型页时，Worker 从 D1 读取最近两次 Artificial Analysis 排行榜快照。点击“更新目录”后，Worker 读取 Artificial Analysis 的公开排行榜数据，筛选 Anthropic 和 OpenAI 的标准文本模型，并把目录、评测指标及模型原始数据追加保存到 D1。页面会比较新增、目录未返回以及名称、价格、上下文变化；更新失败时保留已有快照。公开更新接口设有一分钟全局冷却时间。
 
-模型公司、图表模型勾选和选择器搜索词，以及油价页的油品和年份，都保存在当前浏览器中；重新打开后继续使用上次选择。过期年份会自动回到最新可选年份。不同浏览器或设备之间不会同步这些筛选条件。
+模型公司、图表模型勾选、选择器搜索词、排名排序和能力指数筛选，以及油价页的油品和年份，均保存在当前浏览器中。已不可选的年份会自动切换到最新可选年份。
 
 - [Artificial Analysis 模型排行榜](https://artificialanalysis.ai/zh/leaderboards/models)
 
@@ -78,7 +91,7 @@ Worker 提供只读油价查询、D1 模型快照读取和模型目录更新接�
 
 ## Cloudflare Pages
 
-网站发布到 https://fresh-scope.pages.dev。Pages Function 通过 Service Binding 将 /api/* 转发到 fresh-scope Worker，因此网页地址不依赖 Cloudflare 账号的 workers.dev 子域名；Worker 只负责从 D1 查询数据。首次部署时先用 Wrangler 创建 fresh-scope Pages 项目，再运行 `npm run deploy:pages`。
+Pages Function 通过 Service Binding 将 `/api/*` 转发到 `fresh-scope` Worker。Worker 负责读取 D1 中的油价和模型快照，并处理在线模型目录更新。首次部署时先用 Wrangler 创建 `fresh-scope` Pages 项目，再运行 `npm run deploy:pages`。
 
 ## 数据处理
 
