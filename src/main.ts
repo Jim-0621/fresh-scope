@@ -53,12 +53,10 @@ type ModelBaseline = { source: string; sourceUrl: string; retrievedAt: string; m
 type ModelStore = { baseline: ModelBaseline | null; currentCatalog: ModelCatalog | null; previousCatalog: ModelCatalog | null; storage: string };
 
 const root = document.querySelector<HTMLDivElement>("#app")!;
-const modelChartWidth = () => Math.min(900, Math.max(320, window.innerWidth - (window.innerWidth <= 420 ? 64 : window.innerWidth <= 760 ? 76 : window.innerWidth < 1200 ? 124 : 320)));
-const chartLayout = () => {
-  const viewport = window.innerWidth;
-  const width = Math.min(920, viewport - (viewport <= 420 ? 60 : viewport <= 760 ? 72 : 124));
-  return { width, height: 300, pad: { top: 28, right: width <= 500 ? 60 : 82, bottom: 44, left: width <= 500 ? 46 : 58 } };
-};
+function chartLayout(width: number) {
+  const compact = width < 500;
+  return { width, height: compact ? 212 : 246, pad: { top: 12, right: 12, bottom: 32, left: compact ? 36 : 42 } };
+}
 const firstYear = Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Shanghai", year: "numeric" }).format(new Date())) - 2;
 const firstDate = `${firstYear}-01-01`;
 const availableYears = [String(firstYear + 2), String(firstYear + 1), String(firstYear)];
@@ -273,19 +271,18 @@ function modelSeriesForChart(models: CatalogModel[]) {
   return [...variants.values()].filter((family) => family.length > 1);
 }
 
-function renderPriceScatter(models: CatalogModel[]) {
+function renderPriceScatter(models: CatalogModel[], width: number) {
   const series = modelSeriesForChart(models);
   const chartable = series.flat();
   if (!chartable.length) {
     const message = modelDataState === "loading"
       ? "正在载入 Claude 与 GPT 评测数据…"
-      : models.length ? "请至少选择同一系列中两个有能力指数和任务成本的模型。" : "请在上方选择要显示的模型。";
+      : modelDataState === "unavailable" ? "暂时无法读取评测数据" : !benchmarkModels.length ? "暂无可绘制的评测数据" : models.length ? "请至少选择同一系列中两个有能力指数和任务成本的模型。" : "请在上方选择要显示的模型。";
     return `<div class="model-chart-empty">${message}</div>`;
   }
 
-  const width = modelChartWidth();
-  const compact = window.innerWidth <= 760;
-  const height = compact ? 360 : 330;
+  const compact = width < 560;
+  const height = compact ? 296 : 320;
   const pad = { top: 24, right: 24, bottom: compact ? 80 : 52, left: width <= 420 ? 58 : 68 };
   const costs = chartable.map((model) => model.taskCostUsd!);
   const minCost = Math.min(...costs);
@@ -344,7 +341,7 @@ function renderPriceScatter(models: CatalogModel[]) {
     ? `<polyline points="${frontierPoints}" class="model-frontier-line" aria-hidden="true"/>`
     : "";
   const dots = chartable.map((model) => `<circle cx="${x(model.taskCostUsd ?? 0)}" cy="${y(model.intelligenceIndex ?? 0)}" r="5.5" class="model-dot ${model.provider === "Anthropic" ? "anthropic" : "openai"}" tabindex="0" aria-describedby="model-chart-tooltip" aria-label="${escapeHtml(model.name)}，每任务成本 ${formatMoney(model.taskCostUsd)}，能力指数 ${model.intelligenceIndex?.toFixed(1)}，性价比 ${modelCostEfficiency(model)?.toFixed(1)}" data-model-id="${escapeHtml(model.id)}"/>`).join("");
-  const yAxisLabelX = width <= 420 ? 7 : 16;
+  const yAxisLabelX = width <= 420 ? 12 : 16;
   return `<svg class="model-scatter" viewBox="0 0 ${width} ${height}" role="img" aria-label="Claude 与 GPT 模型性价比图。横轴为每任务成本对数刻度，纵轴按当前系列的 Intelligence Index 数据范围显示；仅显示至少两个有效模型的系列。虚线连接当前图中各预算下能力最强的档位。">${grid}${seriesLines}${frontierLine}${dots}<text x="${(pad.left + width - pad.right) / 2}" y="${height - (compact ? 7 : 1)}" text-anchor="middle" class="model-axis-title">每任务成本（美元，对数刻度）</text><text transform="translate(${yAxisLabelX} ${(height - pad.bottom + pad.top) / 2}) rotate(-90)" text-anchor="middle" class="model-axis-title">Intelligence Index（越高越好）</text></svg><div class="model-chart-tooltip" id="model-chart-tooltip" role="tooltip" hidden></div>`;
 }
 
@@ -402,11 +399,9 @@ function updateModelChartSelectionCount() {
 }
 
 function refreshModelChart() {
-  const card = root.querySelector<HTMLElement>(".model-chart-card");
-  if (!card) return;
-  const selected = modelsSelectedForChart();
-  const plottedCount = modelSeriesForChart(selected).flat().length;
-  card.innerHTML = `${renderPriceScatter(selected)}<div class="model-chart-foot"><span>仅显示至少两个有效模型的系列 · 左上角代表更高能力与更低任务成本</span><span>展示 ${plottedCount} 个系列模型</span></div>`;
+  const plot = root.querySelector<HTMLElement>(".model-plot");
+  if (!plot?.clientWidth) return;
+  plot.innerHTML = renderPriceScatter(modelsSelectedForChart(), plot.clientWidth);
   bindModelChartInteractions();
   updateModelChartSelectionCount();
 }
@@ -507,23 +502,18 @@ function renderModelPage() {
   const selectedCount = selected.length;
   const plottedCount = modelSeriesForChart(selected).flat().length;
   const listedCount = listed.length;
-  const intelligenceFilter = `<form class="model-intelligence-filter" id="model-intelligence-filter"><label for="model-min-intelligence">Intelligence Index 大于</label><input type="number" id="model-min-intelligence" min="0" step="any" inputmode="decimal" placeholder="不限" value="${modelMinIntelligence ?? ""}"><button type="submit">应用</button><button type="button" id="reset-model-intelligence">重置</button><span>仅筛选下方列表 · 可继续按性价比排序</span></form>`;
+  const intelligenceFilter = `<form class="model-intelligence-filter" id="model-intelligence-filter"><label for="model-min-intelligence">能力指数大于</label><input type="number" id="model-min-intelligence" min="0" step="any" inputmode="decimal" placeholder="不限" value="${modelMinIntelligence ?? ""}"><button type="submit">应用</button><button type="button" id="reset-model-intelligence">重置</button></form>`;
 
-  return `<section class="model-page-content"><div class="model-intro"><div class="eyebrow"><span class="live-dot"></span> MODEL DIRECTORY <span class="eyebrow-divider">/</span> Claude · GPT</div><div class="section-heading model-title-row"><div><h1>Claude 与 GPT 模型<span class="title-period">.</span></h1><p class="intro-copy">对比两家模型的评测能力、每任务成本和性价比。</p></div><div class="model-source-chip">${benchmarkRetrievedAt ? `Artificial Analysis · ${escapeHtml(benchmarkRetrievedAt)}` : "正在读取评测基准"}</div></div><div class="model-method"><span>性价比指数 = Intelligence Index ÷ 每任务成本（美元）</span><span>横轴对数刻度，纵轴随当前系列数据范围变化</span><span>越靠左上越划算；悬停圆点查看模型具体数据</span></div></div>
-    <section class="model-controls-panel"><div class="model-control-group"><div class="model-control-label"><strong>公司</strong><span>筛选图表和模型列表</span></div><div class="model-filters" role="group" aria-label="按公司筛选模型">${filters}</div></div><div class="model-control-group"><div class="model-control-label"><strong>图表模型</strong><span id="model-chart-selection-note">已选 ${selectedCount} 个系列模型 · 图中 ${plottedCount} 个</span></div><details class="model-selector" id="model-selector" ${modelSelectorOpen ? "open" : ""}><summary><span>选择图表模型</span><span id="model-selector-count">${selectedCount} / ${currentProviderCount} 已选</span></summary><div class="model-selector-body"><label class="model-search"><span>搜索模型名称或 ID</span><input type="search" id="model-selector-search" value="${escapeHtml(modelSearchQuery)}" placeholder="输入关键词筛选" autocomplete="off"></label><div class="model-selection-actions"><button type="button" data-model-selection="all">全选</button><button type="button" data-model-selection="none">清空</button></div><div class="model-choice-options" id="model-choice-options">${renderModelChooserOptions(scope)}</div></div></details></div></section>
-    <section class="model-panel"><div class="section-heading"><div><span class="section-kicker">INTELLIGENCE VS TASK COST</span><h2>模型性价比</h2></div><div class="model-legend"><span><i class="anthropic"></i>Claude</span><span><i class="openai"></i>GPT</span><span><i class="model-frontier-key"></i>各预算最强</span></div></div><div class="model-chart-card">${renderPriceScatter(selected)}<div class="model-chart-foot"><span>仅显示至少两个有效模型的系列 · 左上角代表更高能力与更低任务成本</span><span>展示 ${plottedCount} 个系列模型</span></div></div></section>
-    <section class="model-panel model-ranking"><div class="section-heading model-ranking-heading"><div><span class="section-kicker">VALUE RANKING</span><h2>性价比与客户端模型</h2><p class="model-list-count">显示 ${listedCount} 个（共 ${allModels.length} 个文本模型）</p></div></div>${intelligenceFilter}<div class="model-table-wrap"><table class="model-table"><thead><tr>${sortHeaders}</tr></thead><tbody>${tableRows || ("<tr><td colspan=\"6\" class=\"model-table-empty\">" + (modelDataState === "loading" ? "正在读取模型目录…" : "当前筛选下没有模型") + "</td></tr>")}</tbody></table></div><div class="model-mobile-sort"><label for="model-sort-field">排序</label><span class="model-sort-select-wrap"><select id="model-sort-field">${mobileSortOptions}</select></span><button type="button" id="model-sort-direction" aria-label="切换排序方向，当前${modelSortDirection === "asc" ? "升序" : "降序"}">${modelSortDirection === "asc" ? "升序 ↑" : "降序 ↓"}</button></div><div class="model-mobile-list">${mobileCards || ("<p class=\"model-table-empty\">" + (modelDataState === "loading" ? "正在读取模型目录…" : "当前筛选下没有模型") + "</p>")}</div><p class="model-footnote">评测能力指数与每任务成本来自 Artificial Analysis。性价比指数为本页计算值；缺少当前排序指标的模型排在末尾，尚无评测的文本模型仍会列出。</p></section>
-    <section class="model-panel model-update-panel"><div class="section-heading model-update-heading"><div><span class="section-kicker">LIVE CATALOG CHECK</span><h2>在线模型目录更新</h2></div><button type="button" class="model-update-button" id="update-model-catalog" ${modelCatalogLoading || modelDataState === "loading" ? "disabled" : ""}>${modelDataState === "loading" ? `<span class="button-spinner"></span>正在读取` : modelCatalogLoading ? `<span class="button-spinner"></span>正在更新` : "↻ 更新目录"}</button></div><p class="catalog-status"><span class="status-signal ${modelDataState === "ready" ? "ok" : "pending"}"></span>${escapeHtml(modelDatabaseStatus)}</p><p class="catalog-status"><span class="status-signal ${modelCatalog ? "ok" : "pending"}"></span>${escapeHtml(catalogStatus)}</p><p class="catalog-disclaimer">统一数据源：Artificial Analysis 公开模型排行榜，提供模型目录、能力指数、价格、上下文、每任务成本和输出速度；仅保留 Anthropic Claude 与 OpenAI GPT 的标准文本模型，过滤多模态专用、路由和预览变体。</p>${modelCatalogError ? `<div class="data-error model-error" role="alert">${escapeHtml(modelCatalogError.replace(/[。.!?]+$/, ""))}${modelDataState === "ready" ? "。上次成功目录已保留。" : "。在线目录历史当前无法读取。"}</div>` : ""}${modelCatalogDiff ? `<div class="model-diff">${diffContent}</div>` : ""}<p class="model-storage-note">筛选后的在线文本模型、公开价格、上下文信息和同步快照均保存在 Cloudflare D1；更新失败不会覆盖已保存的数据。</p></section>
+  return `<section class="model-page-content">
+    <header class="page-intro"><div><h1>Claude 与 GPT 模型</h1><p>对比评测能力、每任务成本和性价比</p></div>
+      <div class="page-meta"><a href="https://artificialanalysis.ai/zh/leaderboards/models" target="_blank" rel="noreferrer">评测来源 · Artificial Analysis ↗</a><strong>${benchmarkRetrievedAt ? escapeHtml(benchmarkRetrievedAt) : modelDataState === "unavailable" ? "评测数据暂不可用" : modelDataState === "ready" ? "暂无评测基准" : "正在读取评测基准"}</strong></div></header>
+    <div class="provider-bar"><strong>模型公司</strong><div class="model-filters" role="group" aria-label="按公司筛选模型">${filters}</div></div>
+    <section class="model-panel panel scatter-panel"><div class="section-heading"><div><h2>能力与任务成本</h2><p class="section-note">越靠左上，模型能力越高、每任务成本越低。</p></div><details class="model-selector" id="model-selector" ${modelSelectorOpen ? "open" : ""}><summary><span>选择图表模型</span><span id="model-selector-count">${selectedCount} / ${currentProviderCount} 已选</span></summary><div class="model-selector-body"><label class="model-search"><span>搜索模型名称或 ID</span><input type="search" id="model-selector-search" value="${escapeHtml(modelSearchQuery)}" placeholder="输入关键词筛选" autocomplete="off"></label><div class="model-selection-actions"><button type="button" data-model-selection="all">全选</button><button type="button" data-model-selection="none">清空</button></div><div class="model-choice-options" id="model-choice-options">${renderModelChooserOptions(scope)}</div></div></details></div>
+      <div class="plot-meta"><div class="model-legend"><span><i class="anthropic"></i>Claude</span><span><i class="openai"></i>GPT</span><span><i class="model-frontier-key"></i>各预算最强</span></div><span id="model-chart-selection-note">已选 ${selectedCount} 个系列模型 · 图中 ${plottedCount} 个</span></div>
+      <div class="model-chart-card"><div class="model-plot"></div></div><p class="section-note">横轴为对数刻度，纵轴随当前数据范围变化。仅绘制至少有两个有效模型的系列。</p></section>
+    <section class="model-panel model-ranking"><div class="section-heading model-ranking-heading"><div><h2>模型性价比排名</h2><p class="section-note">性价比指数 = 能力指数 ÷ 每任务成本（美元）</p><p class="model-list-count">显示 ${listedCount} 个（共 ${allModels.length} 个文本模型）</p></div></div>${intelligenceFilter}<div class="model-table-wrap"><table class="model-table"><thead><tr>${sortHeaders}</tr></thead><tbody>${tableRows || ("<tr><td colspan=\"6\" class=\"model-table-empty\">" + (modelDataState === "loading" ? "正在读取模型目录…" : "当前筛选下没有模型") + "</td></tr>")}</tbody></table></div><div class="model-mobile-sort"><label for="model-sort-field">排序</label><span class="model-sort-select-wrap"><select id="model-sort-field">${mobileSortOptions}</select></span><button type="button" id="model-sort-direction" aria-label="切换排序方向，当前${modelSortDirection === "asc" ? "升序" : "降序"}">${modelSortDirection === "asc" ? "升序 ↑" : "降序 ↓"}</button></div><div class="model-mobile-list">${mobileCards || ("<p class=\"model-table-empty\">" + (modelDataState === "loading" ? "正在读取模型目录…" : "当前筛选下没有模型") + "</p>")}</div><p class="model-footnote">评测能力指数与每任务成本来自 Artificial Analysis。性价比指数为本页计算值；缺少当前排序指标的模型排在末尾，尚无评测的文本模型仍会列出。</p></section>
+    <section class="model-panel model-update-panel"><div class="section-heading model-update-heading"><div><h2>在线模型目录更新</h2></div><button type="button" class="model-update-button" id="update-model-catalog" ${modelCatalogLoading || modelDataState === "loading" ? "disabled" : ""}>${modelDataState === "loading" ? `<span class="button-spinner"></span>正在读取` : modelCatalogLoading ? `<span class="button-spinner"></span>正在更新` : "↻ 更新目录"}</button></div><p class="catalog-status"><span class="status-signal ${modelDataState === "ready" ? "ok" : "pending"}"></span>${escapeHtml(modelDatabaseStatus)}</p><p class="catalog-status"><span class="status-signal ${modelCatalog ? "ok" : "pending"}"></span>${escapeHtml(catalogStatus)}</p><p class="catalog-disclaimer">统一数据源：Artificial Analysis 公开模型排行榜，提供模型目录、能力指数、价格、上下文、每任务成本和输出速度；仅保留 Anthropic Claude 与 OpenAI GPT 的标准文本模型，过滤多模态专用、路由和预览变体。</p>${modelCatalogError ? `<div class="data-error model-error" role="alert">${escapeHtml(modelCatalogError.replace(/[。.!?]+$/, ""))}${modelDataState === "ready" ? "。上次成功目录已保留。" : "。在线目录历史当前无法读取。"}</div>` : ""}${modelCatalogDiff ? `<div class="model-diff">${diffContent}</div>` : ""}<p class="model-storage-note">筛选后的在线文本模型、公开价格、上下文信息和同步快照均保存在 Cloudflare D1；更新失败不会覆盖已保存的数据。</p></section>
   </section>`;
-}
-
-function updateModelChartAfterResize() {
-  const card = root.querySelector<HTMLElement>(".model-chart-card");
-  if (!card || activePage !== "models") return;
-  const selected = modelsSelectedForChart();
-  const plottedCount = modelSeriesForChart(selected).flat().length;
-  card.innerHTML = `${renderPriceScatter(selected)}<div class="model-chart-foot"><span>仅显示至少两个有效模型的系列 · 左上角代表更高能力与更低任务成本</span><span>展示 ${plottedCount} 个系列模型</span></div>`;
-  bindModelChartInteractions();
 }
 
 function newestPrice(field: keyof Pick<Event, "price_92" | "price_95" | "price_0">) {
@@ -537,9 +527,22 @@ function changeFor(field: "price_92" | "price_95" | "price_0") {
   return latest == null || previous == null ? null : Number((latest - previous).toFixed(2));
 }
 
-function renderTrend() {
+function priceSparkline(field: FilterPreferences["fuel"]) {
+  const prices = fuelData.events.flatMap((event) => event[field] == null ? [] : [event[field]]).slice(0, 12).reverse();
+  if (prices.length < 2) return "";
+  const low = Math.min(...prices);
+  const range = Math.max(...prices) - low;
+  const points = prices.map((price, i) => {
+    const x = 2 + i * 92 / (prices.length - 1);
+    const y = range ? 30 - (price - low) * 24 / range : 18;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  return `<svg class="sparkline" viewBox="0 0 96 36" role="img" aria-label="最近 ${prices.length} 条价格走势"><polyline points="${points.join(" ")}"/></svg>`;
+}
+
+function renderTrend(width: number) {
   const events = [...fuelData.events].filter((event) => event.announced_on.startsWith(selectedYear) && event[selectedFuel] != null).reverse();
-  const { width, height, pad } = chartLayout();
+  const { height, pad } = chartLayout(width);
   if (events.length === 0) return `<div class="chart-empty"><span class="chart-empty-icon">↗</span><p>${selectedYear} 年暂无可绘制的价格</p></div>`;
   const values = events.map((event) => Number(event[selectedFuel]));
   const highest = Math.max(...values);
@@ -584,7 +587,7 @@ function bindChartInteractions() {
   const svg = root.querySelector<SVGSVGElement>(".chart-svg");
   const chartWrap = root.querySelector<HTMLElement>(".chart-wrap");
   if (!svg || !chartWrap) return;
-  const layout = chartLayout();
+  const layout = chartLayout(svg.viewBox.baseVal.width);
 
   const events = [...fuelData.events].filter((event) => event.announced_on.startsWith(selectedYear) && event[selectedFuel] != null).reverse();
   const points = [...svg.querySelectorAll<SVGCircleElement>(".chart-point")];
@@ -678,13 +681,28 @@ function bindChartInteractions() {
   });
 }
 
+const chartObserver = new ResizeObserver(([entry]) => {
+  if (!entry || !entry.target.isConnected) return;
+  const container = entry.target as HTMLElement;
+  const width = container.clientWidth;
+  if (!width || container.dataset.plotWidth === String(width)) return;
+  container.dataset.plotWidth = String(width);
+  if (container.classList.contains("model-plot")) {
+    refreshModelChart();
+  } else {
+    container.innerHTML = renderTrend(width);
+    bindChartInteractions();
+  }
+});
+
 function render() {
+  chartObserver.disconnect();
   const activeEvents = fuelData.events.filter((event) => !event.is_no_change);
   const latestEvent = activeEvents[0];
   const latestValues = [
-    { code: "92", label: "92 号汽油", field: "price_92" as const, unit: "元 / 升", change: changeFor("price_92") },
-    { code: "95", label: "95 号汽油", field: "price_95" as const, unit: "元 / 升", change: changeFor("price_95") },
-    { code: "D0", label: "0 号柴油", field: "price_0" as const, unit: "元 / 升", change: changeFor("price_0") },
+    { code: "92", label: "号汽油", field: "price_92" as const, unit: "元 / 升", change: changeFor("price_92") },
+    { code: "95", label: "号汽油", field: "price_95" as const, unit: "元 / 升", change: changeFor("price_95") },
+    { code: "0", label: "号柴油", field: "price_0" as const, unit: "元 / 升", change: changeFor("price_0") },
   ];
   const recordEvents = fuelData.events.filter((event) => event.announced_on >= firstDate);
   const eventsByYear = new Map<string, Event[]>();
@@ -721,7 +739,7 @@ function render() {
     });
     const rows = classifiedEvents.map(({ event, movement }) => {
       const chipClass = event.is_no_change ? "quiet" : movement === "上调" ? "upward" : movement === "下调" ? "downward" : "active";
-      return `<tr><td><span class="date-cell">${event.announced_on}</span>${event.effective_at ? `<span class="effective-cell">${escapeHtml(event.effective_at.slice(0, 16).replace("T", " "))} 生效</span>` : ""}</td><td><span class="event-chip ${chipClass}"><i></i>${movement}</span></td><td>${formatPrice(event.price_92)}</td><td>${formatPrice(event.price_95)}</td><td>${formatPrice(event.price_0)}</td><td><a class="source-link" href="${escapeHtml(event.source_url)}" target="_blank" rel="noreferrer" aria-label="查看 ${event.announced_on} 官方公告">↗</a></td></tr>`;
+      return `<tr><td><span class="date-cell">${event.announced_on}</span>${event.effective_at ? `<span class="effective-cell">${escapeHtml(event.effective_at.slice(0, 16).replace("T", " "))} 生效</span>` : ""}</td><td><span class="event-chip ${chipClass}"><i></i>${movement}</span></td><td data-fuel-label="92 号汽油">${formatPrice(event.price_92)}</td><td data-fuel-label="95 号汽油">${formatPrice(event.price_95)}</td><td data-fuel-label="0 号柴油">${formatPrice(event.price_0)}</td><td><a class="source-link" href="${escapeHtml(event.source_url)}" target="_blank" rel="noreferrer" aria-label="查看 ${event.announced_on} 官方公告">↗</a></td></tr>`;
     }).join("");
     const summaryRows = (["up", "down"] as const).map((direction) => `<div class="history-summary-row ${direction}"><span>${direction === "up" ? "累计上调" : "累计下调"}</span>${priceFields.map((field) => `<strong><small>${fuelLabels[field]}</small>${direction === "up" ? "+" : "−"}${totals[field][direction].toFixed(2)}</strong>`).join("")}</div>`).join("");
     const summaryNote = [
@@ -734,49 +752,66 @@ function render() {
   }).join("");
   const yearEvents = eventsByYear.get(selectedYear) ?? [];
   const yearPrice = yearEvents.find((event) => event[selectedFuel] != null)?.[selectedFuel] ?? null;
-  const yearTabs = (label: string) => `<div class="year-tabs" role="tablist" aria-label="${label}">${availableYears.map((year) => `<button type="button" role="tab" aria-selected="${selectedYear === year}" class="year-tab ${selectedYear === year ? "selected" : ""}" data-year="${year}">${year} 年</button>`).join("")}</div>`;
+  const yearTabs = (label: string) => `<div class="year-tabs" role="group" aria-label="${label}">${availableYears.map((year) => `<button type="button" aria-pressed="${selectedYear === year}" class="year-tab ${selectedYear === year ? "selected" : ""}" data-year="${year}">${year} 年</button>`).join("")}</div>`;
   const lastUpdate = formatDate(fuelData.lastSuccessAt);
-  const stateText = fuelData.lastSuccessAt ? `最近同步于 ${lastUpdate}` : "等待本地脚本首次同步";
+  const stateText = loadError ? "同步状态暂不可用" : fuelData.lastSuccessAt ? `最近同步 · ${lastUpdate}` : "等待首次同步";
 
   root.innerHTML = `
     <div class="shell">
-      <header class="topbar"><a class="brand" href="#top" aria-label="知新 FreshScope 首页"><span class="brand-mark"><i></i><i></i><i></i></span><span class="brand-word">Fresh<span>Scope</span></span></a><nav class="app-nav" aria-label="应用页面"><button type="button" data-page="fuel" aria-pressed="${activePage === "fuel"}">油价</button><button type="button" data-page="models" aria-pressed="${activePage === "models"}">模型</button></nav><div class="topbar-right"><a class="top-link" href="${activePage === "fuel" ? "#history" : "https://artificialanalysis.ai/zh/leaderboards/models"}" ${activePage === "models" ? `target="_blank" rel="noreferrer"` : ""}>${activePage === "fuel" ? "数据来源" : "目录来源"} <span>↗</span></a><span class="top-divider"></span><span class="top-context">${activePage === "fuel" ? "浙江 · 成品油" : "Claude · GPT"}</span></div></header>
+      <header class="topbar"><a class="brand" href="#top" aria-label="知新 FreshScope 首页"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>FreshScope</span><small>知新</small></a>
+        <nav class="app-nav" aria-label="应用页面"><button type="button" data-page="fuel" aria-pressed="${activePage === "fuel"}">浙江油价</button><button type="button" data-page="models" aria-pressed="${activePage === "models"}">模型观察</button></nav></header>
       <main id="top">
         <div class="app-view ${activePage === "fuel" ? "is-active" : ""}" id="fuel-view">
-        <section class="intro"><div class="eyebrow"><span class="live-dot"></span> FUEL WATCH <span class="eyebrow-divider">/</span> 浙江省</div><div class="intro-row"><div><h1>让变化，有迹可循<span class="title-period">.</span></h1><p class="intro-copy">浙江成品油价格 · 官方公告追踪</p></div></div><div class="status-line"><span class="status-signal ${fuelData.lastSuccessAt ? "ok" : "pending"}"></span><span>${stateText}</span><span class="status-separator">·</span><span>由本地脚本手动同步</span><span class="status-spacer"></span><span class="source-status"><span class="source-mark">浙</span> 浙江省发展和改革委员会</span></div></section>
+        <header class="page-intro"><div><h1>浙江成品油价格</h1><p><a href="https://fzggw.zj.gov.cn/col/col1632199/cpyjg/index.html" target="_blank" rel="noreferrer">浙江省发展和改革委员会 ↗</a> · 成品油零售限价</p></div>
+          <div class="page-meta"><strong>${latestEvent ? `调价公告 · ${latestEvent.announced_on}` : "暂无调价公告"}</strong><span>${stateText}</span></div></header>
         ${loadError ? `<div class="data-error" role="status">${escapeHtml(loadError)}</div>` : ""}
-        <section class="price-section"><div class="section-heading"><div><span class="section-kicker">CURRENT SNAPSHOT</span><h2>当前零售限价</h2></div><div class="snapshot-note"><span class="note-dot"></span> ${latestEvent ? `${latestEvent.announced_on} 调价公告` : "等待官方数据"}</div></div><div class="price-grid">${latestValues.map((item, index) => `<article class="price-card card-${index}"><div class="card-top"><span class="fuel-code">${item.code}</span><span class="fuel-label">${item.label}</span><span class="card-more">↗</span></div><div class="price-main"><span class="currency">¥</span><span class="price-number">${formatPrice(newestPrice(item.field))}</span></div><div class="card-foot"><span>${item.unit}</span><span class="change-pill ${item.change == null ? "neutral" : item.change > 0 ? "up" : item.change < 0 ? "down" : "neutral"}">${item.change == null ? "历史待补录" : item.change > 0 ? `↑ ${item.change.toFixed(2)}` : item.change < 0 ? `↓ ${Math.abs(item.change).toFixed(2)}` : "— 0.00"}</span></div><div class="card-accent"></div></article>`).join("")}</div><p class="price-footnote">价格单位为元 / 升 · 涨跌对比上一条调价公告</p></section>
-        <section class="trend-section"><div class="section-heading trend-heading"><div><span class="section-kicker">PRICE HISTORY</span><h2>价格走势</h2></div><div class="fuel-tabs" role="tablist" aria-label="选择油品">${Object.entries(fuelNames).map(([key, label]) => `<button role="tab" aria-selected="${selectedFuel === key}" class="fuel-tab ${selectedFuel === key ? "selected" : ""}" data-fuel="${key}">${label}</button>`).join("")}</div></div><div class="year-bar"><span>查看年份</span>${yearTabs("选择走势图年份")}</div><div class="trend-card"><div class="trend-meta"><div><span class="trend-current-label">${fuelNames[selectedFuel]} · ${selectedYear} 年最新</span><div class="trend-current-price">¥ ${formatPrice(yearPrice)}<span> / 升</span></div></div><div class="trend-period"><span class="period-label">追踪区间</span><span>${yearEvents.length ? `${formatShortDate(yearEvents[yearEvents.length - 1].announced_on)} — ${formatShortDate(yearEvents[0].announced_on)}` : `${selectedYear} 年暂无记录`}</span></div></div><div class="chart-wrap">${renderTrend()}</div><div class="chart-legend"><span><i></i> 每次调价公告价格</span><span class="chart-range">${yearEvents.length} 条 ${selectedYear} 年事件</span></div></div></section>
-        <section class="history-section" id="history"><div class="section-heading history-heading"><div><span class="section-kicker">OFFICIAL RECORDS</span><h2>调价记录</h2></div><div class="history-controls"><a class="all-records" href="https://fzggw.zj.gov.cn/col/col1632199/cpyjg/index.html" target="_blank" rel="noreferrer">访问官方栏目 <span>↗</span></a></div></div><div class="history-years">${history || `<div class="history-empty"><span>${selectedYear} 年暂无价格记录</span><small>该年有新公告后会显示在这里</small></div>`}</div></section>
+        <section class="price-grid" aria-label="当前零售限价">${latestValues.map((item, index) => `<article class="price-card grade-${index}">
+          <h2 class="grade-label"><span class="grade-icon">${item.code}</span>${item.label}</h2>
+          <div class="quote"><strong>${formatPrice(newestPrice(item.field))}</strong><span>${item.unit}</span></div>
+          <div class="quote-change"><span class="change-pill ${item.change == null || item.change === 0 ? "neutral" : item.change > 0 ? "up" : "down"}">${item.change == null ? "暂无对比" : item.change > 0 ? `↑ ${item.change.toFixed(2)}` : item.change < 0 ? `↓ ${Math.abs(item.change).toFixed(2)}` : "持平"}</span><small>较上次调价</small></div>
+          ${priceSparkline(item.field)}</article>`).join("")}</section>
+        <section class="trend-section panel"><div class="section-heading"><h2>价格走势</h2><div class="fuel-tabs" role="group" aria-label="选择油品">${Object.entries(fuelNames).map(([key, label]) => `<button type="button" aria-pressed="${selectedFuel === key}" class="fuel-tab ${selectedFuel === key ? "selected" : ""}" data-fuel="${key}">${label}</button>`).join("")}</div></div>
+          <div class="trend-meta"><div><p class="section-note">${selectedYear} 年 · ${fuelNames[selectedFuel]}最新价</p><div class="trend-current-price">${formatPrice(yearPrice)}<span>元 / 升</span></div></div>
+          ${yearTabs("选择走势和调价记录年份")}</div><div class="chart-wrap"></div>
+          <div class="chart-legend"><span>${yearEvents.length ? `追踪区间 · ${formatShortDate(yearEvents[yearEvents.length - 1].announced_on)} — ${formatShortDate(yearEvents[0].announced_on)}` : `${selectedYear} 年暂无记录`}</span><span>${yearEvents.length} 条公告</span></div></section>
+        <section class="history-section" id="history"><div class="section-heading history-heading"><div><h2>调价记录</h2></div><div class="history-controls"><a class="all-records" href="https://fzggw.zj.gov.cn/col/col1632199/cpyjg/index.html" target="_blank" rel="noreferrer">访问官方栏目 <span>↗</span></a></div></div><div class="history-years">${history || `<div class="history-empty"><span>${selectedYear} 年暂无价格记录</span><small>该年有新公告后会显示在这里</small></div>`}</div></section>
         </div>
         <div class="app-view ${activePage === "models" ? "is-active" : ""}" id="model-view">${renderModelPage()}</div>
       </main>
-      <footer><span class="footer-brand">知新 <span>FreshScope</span></span><span>把值得关注的信息，收进一页。</span><span class="footer-source-note">数据来源见各页面标注</span></footer>
+      <footer><span class="footer-brand">知新 <span>FreshScope</span></span><span class="footer-source-note">数据来源见各页面标注</span></footer>
     </div>`;
 
-  bindChartInteractions();
-  bindModelChartInteractions();
+  const plot = root.querySelector<HTMLElement>(activePage === "models" ? ".model-plot" : ".chart-wrap");
+  if (plot) chartObserver.observe(plot);
+  root.querySelector<HTMLAnchorElement>(".brand")?.addEventListener("click", (event) => {
+    event.preventDefault();
+    root.querySelector<HTMLButtonElement>('[data-page="fuel"]')?.click();
+  });
   root.querySelectorAll<HTMLButtonElement>(".app-nav button").forEach((button) => button.addEventListener("click", () => {
     activePage = button.dataset.page === "models" ? "models" : "fuel";
     window.history.replaceState(null, "", activePage === "models" ? "#models" : "#top");
     render();
     if (activePage === "models") void loadModelStore();
+    root.querySelector<HTMLButtonElement>(`[data-page="${activePage}"]`)?.focus({ preventScroll: true });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }));
   root.querySelectorAll<HTMLButtonElement>(".fuel-tab").forEach((button) => button.addEventListener("click", () => {
     selectedFuel = button.dataset.fuel as typeof selectedFuel;
     saveFilterPreferences();
     render();
+    root.querySelector<HTMLButtonElement>(`[data-fuel="${selectedFuel}"]`)?.focus({ preventScroll: true });
   }));
   root.querySelectorAll<HTMLButtonElement>(".year-tab").forEach((button) => button.addEventListener("click", () => {
     selectedYear = button.dataset.year ?? selectedYear;
     saveFilterPreferences();
     render();
+    root.querySelector<HTMLButtonElement>(`[data-year="${selectedYear}"]`)?.focus({ preventScroll: true });
   }));
   root.querySelectorAll<HTMLButtonElement>(".model-filter").forEach((button) => button.addEventListener("click", () => {
     selectedModelProvider = button.dataset.provider as typeof selectedModelProvider;
     saveFilterPreferences();
     render();
+    root.querySelector<HTMLButtonElement>(`[data-provider="${selectedModelProvider}"]`)?.focus({ preventScroll: true });
   }));
   root.querySelectorAll<HTMLButtonElement>("[data-model-sort]").forEach((button) => button.addEventListener("click", () => {
     const key = button.dataset.modelSort as ModelSortKey;
@@ -915,22 +950,3 @@ document.addEventListener("keydown", (event) => {
 
 await Promise.all([loadData(), activePage === "models" ? loadModelStore() : Promise.resolve()]);
 render();
-
-let lastChartWidth = chartLayout().width;
-window.addEventListener("resize", () => {
-  const nextWidth = chartLayout().width;
-  if (nextWidth === lastChartWidth) return;
-  lastChartWidth = nextWidth;
-  const chartWrap = root.querySelector<HTMLElement>(".chart-wrap");
-  if (!chartWrap) return;
-  chartWrap.innerHTML = renderTrend();
-  bindChartInteractions();
-});
-
-let lastModelChartWidth = modelChartWidth();
-window.addEventListener("resize", () => {
-  const nextWidth = modelChartWidth();
-  if (nextWidth === lastModelChartWidth) return;
-  lastModelChartWidth = nextWidth;
-  updateModelChartAfterResize();
-});
