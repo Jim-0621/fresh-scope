@@ -1,6 +1,7 @@
 const MODEL_CATALOG_COOLDOWN_SECONDS = 60;
 const MODEL_CATALOG_SOURCE = "Artificial Analysis public LLM leaderboard";
 const MODEL_CATALOG_URL = "https://artificialanalysis.ai/zh/leaderboards/models";
+const MODEL_PROVIDERS = ["Anthropic", "OpenAI", "Google"];
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -71,9 +72,10 @@ function leaderboardModelSlug(model) {
 }
 
 function isTextClientModel(namespace, slug, name) {
-  if (!/^(?:anthropic|openai)$/.test(namespace)) return false;
+  if (!/^(?:anthropic|openai|google)$/.test(namespace)) return false;
   if (namespace === "anthropic" && !/^claude-/i.test(slug)) return false;
   if (namespace === "openai" && !/^gpt-/i.test(slug)) return false;
+  if (namespace === "google" && !/^gemini-/i.test(slug)) return false;
   const value = `${slug} ${name}`;
   if (/(?:^|[\s/_-])(?:audio|image|video|speech|vision|realtime|transcribe|transcription|tts|whisper|dall[\s-]?e|sora|non[\s_-]*reasoning)(?:$|[\s/_-])/i.test(value)) return false;
   return !/(?:^|[-_:\s])(?:batch|latest|pro|free|nitro|online|extended|exacto|preview|codex)(?:$|[-_:\s])/i.test(value);
@@ -159,7 +161,7 @@ function extractArtificialAnalysisModels(html) {
     const slug = leaderboardModelSlug(model);
     if (!slug) return false;
     const creator = String(model.modelCreatorName ?? model.creatorName ?? model.creator?.name ?? model.provider?.name ?? model.provider ?? "").toLowerCase();
-    return "intelligenceIndex" in model && (creator.includes("anthropic") || creator.includes("openai") || /^(?:claude|gpt)-/.test(slug));
+    return "intelligenceIndex" in model && (creator.includes("anthropic") || creator.includes("openai") || creator === "google" || /^(?:claude|gpt|gemini)-/.test(slug));
   });
   const sourceModels = findEmbeddedJsonArray(serialized, "initialModels", isLeaderboardModelArray)
     ?? findEmbeddedJsonArray(serialized, "models", isLeaderboardModelArray);
@@ -175,12 +177,14 @@ function extractArtificialAnalysisModels(html) {
     const slug = leaderboardModelSlug(model);
     if (!slug || model.isReasoning === false) return [];
     const creator = String(model.modelCreatorName ?? model.creatorName ?? model.creator?.name ?? model.provider?.name ?? model.provider ?? "").toLowerCase();
-    const provider = creator.includes("anthropic") || /^claude-/i.test(slug)
+    const provider = creator.includes("anthropic") || slug.startsWith("claude-")
       ? "Anthropic"
-      : creator.includes("openai") || /^gpt-/i.test(slug) ? "OpenAI" : null;
-    const namespace = provider === "Anthropic" ? "anthropic" : provider === "OpenAI" ? "openai" : null;
+      : creator.includes("openai") || slug.startsWith("gpt-") ? "OpenAI"
+        : creator === "google" && slug.startsWith("gemini-") ? "Google" : null;
+    if (!provider) return [];
+    const namespace = provider.toLowerCase();
     const name = cleanModelName(model.shortName ?? model.name ?? slug);
-    if (!provider || !namespace || !slug || !isTextClientModel(namespace, slug, name)) return [];
+    if (!isTextClientModel(namespace, slug, name)) return [];
 
     const releaseSlug = model.release?.slug ?? releaseSlugByModelSlug.get(slug) ?? slug;
     return [{
@@ -279,8 +283,9 @@ async function fetchModelCatalog() {
   const models = extractArtificialAnalysisModels(await upstream.text())
     .sort((a, b) => a.provider.localeCompare(b.provider) || (b.createdAt ?? "").localeCompare(a.createdAt ?? "") || a.name.localeCompare(b.name));
 
-  if (!["Anthropic", "OpenAI"].every((provider) => models.some((model) => model.provider === provider))) {
-    throw new Error("Artificial Analysis 排行榜未同时返回 Anthropic 和 OpenAI 模型，本次未更新快照。");
+  const missingProviders = MODEL_PROVIDERS.filter((provider) => !models.some((model) => model.provider === provider));
+  if (missingProviders.length) {
+    throw new Error(`Artificial Analysis 排行榜未返回 ${missingProviders.join("、")} 模型，本次未更新快照。`);
   }
   if (new Set(models.map((model) => model.id)).size !== models.length) {
     throw new Error("Artificial Analysis 排行榜包含无法区分的模型档位，本次未更新快照。");

@@ -1,6 +1,6 @@
 # 知新 FreshScope
 
-知新 FreshScope 提供浙江省成品油零售限价查询，以及 Anthropic Claude 和 OpenAI GPT 文本模型的能力与成本对比。前端部署在 Cloudflare Pages，数据 API 由 Cloudflare Worker 提供，油价记录和模型目录快照存放在 D1。
+知新 FreshScope 提供浙江省成品油零售限价查询，以及 Anthropic Claude、OpenAI GPT 和 Google Gemini 文本模型的能力与成本对比。前端部署在 Cloudflare Pages，数据 API 由 Cloudflare Worker 提供，油价记录和模型目录快照存放在 D1。
 
 [打开 FreshScope](https://fresh-scope.pages.dev)
 
@@ -19,7 +19,7 @@
 - **能力与任务成本**图以每任务成本为横轴（美元，对数刻度），以能力指数（Intelligence Index）为纵轴。图中只显示至少有两个已勾选且具备有效指标的模型系列，系列内的推理档位以实线连接。可以按模型名称或 ID 搜索并勾选图表模型，悬停、点按或聚焦圆点可突出同系列并查看详情。
 - **模型性价比排名**按能力指数除以每任务成本计算性价比，支持设置「能力指数大于」筛选条件。桌面端点击表头排序，手机端使用卡片上方的排序控件。公司筛选同时用于图表和排名，图表模型勾选及排名的能力指数筛选分别用于各自区域。
 
-打开模型页时，Worker 从 D1 读取最近两次 Artificial Analysis 排行榜快照。点击“更新目录”后，Worker 读取 Artificial Analysis 的公开排行榜数据，筛选 Anthropic 和 OpenAI 的标准文本模型，并把目录、评测指标及模型原始数据追加保存到 D1。页面会比较新增、目录未返回以及名称、价格、上下文变化；更新失败时保留已有快照。公开更新接口设有一分钟全局冷却时间。
+打开模型页时，Worker 从 D1 读取最近两次 Artificial Analysis 排行榜快照。点击“更新目录”后，Worker 读取 Artificial Analysis 的公开排行榜数据，筛选 Anthropic Claude、OpenAI GPT 和 Google Gemini 的标准文本模型，并把目录、评测指标及模型原始数据追加保存到 D1。页面会比较新增、目录未返回以及名称、价格、上下文变化；更新失败时保留已有快照。公开更新接口设有一分钟全局冷却时间。
 
 模型公司、图表模型勾选、选择器搜索词、排名排序和能力指数筛选，以及油价页的油品和年份，均保存在当前浏览器中。已不可选的年份会自动切换到最新可选年份。
 
@@ -87,7 +87,7 @@ npm run build
 npx wrangler deploy
 ```
 
-Worker 提供只读油价查询、D1 模型快照读取和模型目录更新接口。首次部署新版前运行 `npm run db:migrate:remote`，迁移会创建模型数据表；迁移中的 Artificial Analysis 基准是早期留档，当前模型页不使用。Worker 不配置官网采集 Cron，也不提供网页手动更新油价接口。公开页面无需登录。
+Worker 提供只读油价查询、D1 模型快照读取和模型目录更新接口。部署前运行 `npm run db:migrate:remote`。已有模型库通过 `0003_allow_google_gemini.sql` 扩展可用公司并复制旧快照中的模型记录。部署后点击模型页的“更新目录”即可采集 Gemini。迁移中的 Artificial Analysis 基准是早期留档，当前模型页不使用。Worker 不配置官网采集 Cron，也不提供网页手动更新油价接口。公开页面无需登录。
 
 ## Cloudflare Pages
 

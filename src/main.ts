@@ -14,10 +14,13 @@ type Event = {
 };
 
 type FuelData = { events: Event[]; lastSuccessAt: string | null };
+const modelProviders = { Anthropic: "Claude", OpenAI: "GPT", Google: "Gemini" } as const;
+type ModelProvider = keyof typeof modelProviders;
+
 type CatalogModel = {
   id: string;
   name: string;
-  provider: "Anthropic" | "OpenAI";
+  provider: ModelProvider;
   createdAt?: string | null;
   contextLength?: number | null;
   inputPriceUsdPerMillionTokens?: number | null;
@@ -36,7 +39,7 @@ type ModelCatalog = { source: string; retrievedAt: string; models: CatalogModel[
 type BenchmarkModel = {
   slug: string;
   name: string;
-  provider: "Anthropic" | "OpenAI";
+  provider: ModelProvider;
   releaseDate: string | null;
   reasoning: boolean;
   effort: string | null;
@@ -66,7 +69,7 @@ type ModelSortDirection = "asc" | "desc";
 type FilterPreferences = {
   year: string;
   fuel: "price_92" | "price_95" | "price_0";
-  modelProvider: "all" | "Anthropic" | "OpenAI";
+  modelProvider: "all" | ModelProvider;
   excludedChartModelIds: string[];
   modelSearchQuery: string;
   modelSortKey: ModelSortKey;
@@ -89,7 +92,7 @@ let selectedFuel: FilterPreferences["fuel"] = savedFilters.fuel === "price_92" |
 let fuelData: FuelData = { events: [], lastSuccessAt: null };
 let loadError: string | null = null;
 let activePage: "fuel" | "models" = window.location.hash === "#models" ? "models" : "fuel";
-let selectedModelProvider: FilterPreferences["modelProvider"] = savedFilters.modelProvider === "Anthropic" || savedFilters.modelProvider === "OpenAI" ? savedFilters.modelProvider : "all";
+let selectedModelProvider: FilterPreferences["modelProvider"] = savedFilters.modelProvider && Object.hasOwn(modelProviders, savedFilters.modelProvider) ? savedFilters.modelProvider : "all";
 let modelSortKey: ModelSortKey = modelSortKeys.includes(savedFilters.modelSortKey as ModelSortKey) ? savedFilters.modelSortKey! : "efficiency";
 let modelSortDirection: ModelSortDirection = savedFilters.modelSortDirection === "asc" ? "asc" : "desc";
 let modelMinIntelligence = typeof savedFilters.modelMinIntelligence === "number" && Number.isFinite(savedFilters.modelMinIntelligence) && savedFilters.modelMinIntelligence >= 0 ? savedFilters.modelMinIntelligence : null;
@@ -166,7 +169,7 @@ function compareModelCatalog(previous: ModelCatalog | null, current: ModelCatalo
   return { firstSync: false, added, removed, changed };
 }
 function providerLabel(provider: CatalogModel["provider"]) {
-  return provider === "Anthropic" ? "Claude" : "GPT";
+  return modelProviders[provider];
 }
 
 function filterClientModels(models: CatalogModel[]) {
@@ -174,7 +177,7 @@ function filterClientModels(models: CatalogModel[]) {
     const [namespace, slug, ...variants] = model.id.toLowerCase().split("/");
     const name = cleanModelName(model.name);
     return !variants.length && Boolean(slug) && isTextModel(`${slug ?? ""} ${name}`) && isStandardClientModelSlug(slug ?? "", name) &&
-      ((namespace === "anthropic" && model.provider === "Anthropic") || (namespace === "openai" && model.provider === "OpenAI"));
+      namespace === model.provider.toLowerCase();
   }).map((model) => ({ ...model, name: cleanModelName(model.name) }));
 }
 
@@ -193,7 +196,7 @@ function isTextModel(value: string) {
 }
 
 function isStandardClientModelSlug(slug: string, name = "") {
-  return /^(?:claude|gpt)-/i.test(slug) && !/(?:^|[-_:\s])(?:batch|latest|pro|free|nitro|online|extended|exacto|preview|codex)(?:$|[-_:\s])/i.test(`${slug} ${name}`);
+  return /^(?:claude|gpt|gemini)-/i.test(slug) && !/(?:^|[-_:\s])(?:batch|latest|pro|free|nitro|online|extended|exacto|preview|codex)(?:$|[-_:\s])/i.test(`${slug} ${name}`);
 }
 
 function modelsForRanking() {
@@ -280,7 +283,7 @@ function renderPriceScatter(models: CatalogModel[], width: number) {
   const chartable = series.flat();
   if (!chartable.length) {
     const message = modelDataState === "loading"
-      ? "正在载入 Claude 与 GPT 评测数据…"
+      ? "正在载入 Claude、GPT 与 Gemini 评测数据…"
       : modelDataState === "unavailable" ? "暂时无法读取评测数据" : !benchmarkModels.length ? "暂无可绘制的评测数据" : models.length ? "请至少选择同一系列中两个有能力指数和任务成本的模型。" : "请在上方选择要显示的模型。";
     return `<div class="model-chart-empty">${message}</div>`;
   }
@@ -327,11 +330,11 @@ function renderPriceScatter(models: CatalogModel[], width: number) {
   const seriesLines = series.map((family) => {
     const ordered = [...family].sort((a, b) => (a.taskCostUsd ?? 0) - (b.taskCostUsd ?? 0));
     const points = ordered.map((model) => `${x(model.taskCostUsd ?? 0)},${y(model.intelligenceIndex ?? 0)}`).join(" ");
-    return `<polyline points="${points}" class="model-series-line ${family[0].provider === "Anthropic" ? "anthropic" : "openai"}" data-model-family="${escapeHtml(modelFamilyId(family[0].id))}" aria-hidden="true"/>`;
+    return `<polyline points="${points}" class="model-series-line ${family[0].provider.toLowerCase()}" data-model-family="${escapeHtml(modelFamilyId(family[0].id))}" aria-hidden="true"/>`;
   }).join("");
-  const dots = chartable.map((model) => `<circle cx="${x(model.taskCostUsd ?? 0)}" cy="${y(model.intelligenceIndex ?? 0)}" r="5.5" class="model-dot ${model.provider === "Anthropic" ? "anthropic" : "openai"}" tabindex="0" aria-describedby="model-chart-tooltip" aria-label="${escapeHtml(model.name)}，每任务成本 ${formatMoney(model.taskCostUsd)}，能力指数 ${model.intelligenceIndex?.toFixed(1)}，性价比 ${modelCostEfficiency(model)?.toFixed(1)}" data-model-id="${escapeHtml(model.id)}" data-model-family="${escapeHtml(modelFamilyId(model.id))}"/>`).join("");
+  const dots = chartable.map((model) => `<circle cx="${x(model.taskCostUsd ?? 0)}" cy="${y(model.intelligenceIndex ?? 0)}" r="5.5" class="model-dot ${model.provider.toLowerCase()}" tabindex="0" aria-describedby="model-chart-tooltip" aria-label="${escapeHtml(model.name)}，每任务成本 ${formatMoney(model.taskCostUsd)}，能力指数 ${model.intelligenceIndex?.toFixed(1)}，性价比 ${modelCostEfficiency(model)?.toFixed(1)}" data-model-id="${escapeHtml(model.id)}" data-model-family="${escapeHtml(modelFamilyId(model.id))}"/>`).join("");
   const yAxisLabelX = width <= 420 ? 12 : 16;
-  return `<svg class="model-scatter" viewBox="0 0 ${width} ${height}" role="img" aria-label="Claude 与 GPT 模型性价比图。横轴为每任务成本对数刻度，纵轴按当前系列的 Intelligence Index 数据范围显示；仅显示至少两个有效模型的系列。悬停、点按或聚焦圆点可突出同系列。">${grid}${seriesLines}${dots}<text x="${(pad.left + width - pad.right) / 2}" y="${height - (compact ? 7 : 1)}" text-anchor="middle" class="model-axis-title">每任务成本（美元，对数刻度）</text><text transform="translate(${yAxisLabelX} ${(height - pad.bottom + pad.top) / 2}) rotate(-90)" text-anchor="middle" class="model-axis-title">Intelligence Index（越高越好）</text></svg><div class="model-chart-tooltip" id="model-chart-tooltip" role="tooltip" hidden></div>`;
+  return `<svg class="model-scatter" viewBox="0 0 ${width} ${height}" role="img" aria-label="Claude、GPT 与 Gemini 模型性价比图。横轴为每任务成本对数刻度，纵轴按当前系列的 Intelligence Index 数据范围显示；仅显示至少两个有效模型的系列。悬停、点按或聚焦圆点可突出同系列。">${grid}${seriesLines}${dots}<text x="${(pad.left + width - pad.right) / 2}" y="${height - (compact ? 7 : 1)}" text-anchor="middle" class="model-axis-title">每任务成本（美元，对数刻度）</text><text transform="translate(${yAxisLabelX} ${(height - pad.bottom + pad.top) / 2}) rotate(-90)" text-anchor="middle" class="model-axis-title">Intelligence Index（越高越好）</text></svg><div class="model-chart-tooltip" id="model-chart-tooltip" role="tooltip" hidden></div>`;
 }
 
 function bindModelChartInteractions() {
@@ -477,15 +480,17 @@ function renderModelPage() {
     return `<th scope="col" ${active ? `aria-sort="${modelSortDirection === "asc" ? "ascending" : "descending"}"` : ""}><button type="button" class="model-sort-button ${active ? "active" : ""}" data-model-sort="${key}" aria-label="按${label}${nextDirection}排序"><span>${header}</span><span class="model-sort-indicator" aria-hidden="true">${active ? modelSortDirection === "asc" ? "↑" : "↓" : "↕"}</span></button></th>`;
   }).join("");
   const mobileSortOptions = sortColumns.map(({ key, label }) => `<option value="${key}" ${modelSortKey === key ? "selected" : ""}>${label}</option>`).join("");
-  const filters = [{ id: "all", label: "全部", accessible: "全部公司" }, { id: "Anthropic", label: "Claude", accessible: "Claude（Anthropic）" }, { id: "OpenAI", label: "GPT", accessible: "GPT（OpenAI）" }]
+  const providers = Object.entries(modelProviders);
+  const filters = [{ id: "all", label: "全部", accessible: "全部公司" },
+    ...providers.map(([id, label]) => ({ id, label, accessible: `${label}（${id}）` }))]
     .map(({ id, label, accessible }) => `<button type="button" class="model-filter ${selectedModelProvider === id ? "selected" : ""}" data-provider="${id}" aria-label="${accessible}" aria-pressed="${selectedModelProvider === id}">${label}</button>`).join("");
-  const tableRows = listed.map((model, index) => `<tr><td><span class="rank-number">${index + 1}</span><strong class="model-name">${escapeHtml(model.name)}</strong><small>${escapeHtml(model.id)} · ${model.intelligenceIndex == null ? "暂无评测" : model.effort ?? "默认推理档"}</small></td><td><span class="provider-badge ${model.provider === "Anthropic" ? "anthropic" : "openai"}">${providerLabel(model.provider)}</span></td><td>${model.intelligenceIndex?.toFixed(1) ?? "—"}</td><td>${formatMoney(model.taskCostUsd)}</td><td class="efficiency-value">${modelCostEfficiency(model)?.toFixed(2) ?? "—"}</td><td>${formatTokens(model.contextLength)}</td></tr>`).join("");
-  const mobileCards = listed.map((model, index) => `<article class="model-mobile-card"><div class="model-mobile-heading"><span class="rank-number">${index + 1}</span><div><strong>${escapeHtml(model.name)}</strong><small>${escapeHtml(model.id)} · ${model.intelligenceIndex == null ? "暂无评测" : model.effort ?? "默认推理档"}</small></div><span class="provider-badge ${model.provider === "Anthropic" ? "anthropic" : "openai"}">${providerLabel(model.provider)}</span></div><div class="model-mobile-stats"><div><span>性价比指数</span><strong class="efficiency-value">${modelCostEfficiency(model)?.toFixed(2) ?? "—"}</strong></div><div><span>每任务成本</span><strong>${formatMoney(model.taskCostUsd)}</strong></div><div><span>Intelligence Index</span><strong>${model.intelligenceIndex?.toFixed(1) ?? "—"}</strong></div><div><span>上下文</span><strong>${formatTokens(model.contextLength)}</strong></div></div></article>`).join("");
+  const tableRows = listed.map((model, index) => `<tr><td><span class="rank-number">${index + 1}</span><strong class="model-name">${escapeHtml(model.name)}</strong><small>${escapeHtml(model.id)} · ${model.intelligenceIndex == null ? "暂无评测" : model.effort ?? "默认推理档"}</small></td><td><span class="provider-badge ${model.provider.toLowerCase()}">${providerLabel(model.provider)}</span></td><td>${model.intelligenceIndex?.toFixed(1) ?? "—"}</td><td>${formatMoney(model.taskCostUsd)}</td><td class="efficiency-value">${modelCostEfficiency(model)?.toFixed(2) ?? "—"}</td><td>${formatTokens(model.contextLength)}</td></tr>`).join("");
+  const mobileCards = listed.map((model, index) => `<article class="model-mobile-card"><div class="model-mobile-heading"><span class="rank-number">${index + 1}</span><div><strong>${escapeHtml(model.name)}</strong><small>${escapeHtml(model.id)} · ${model.intelligenceIndex == null ? "暂无评测" : model.effort ?? "默认推理档"}</small></div><span class="provider-badge ${model.provider.toLowerCase()}">${providerLabel(model.provider)}</span></div><div class="model-mobile-stats"><div><span>性价比指数</span><strong class="efficiency-value">${modelCostEfficiency(model)?.toFixed(2) ?? "—"}</strong></div><div><span>每任务成本</span><strong>${formatMoney(model.taskCostUsd)}</strong></div><div><span>Intelligence Index</span><strong>${model.intelligenceIndex?.toFixed(1) ?? "—"}</strong></div><div><span>上下文</span><strong>${formatTokens(model.contextLength)}</strong></div></div></article>`).join("");
   const catalogStatus = modelCatalog
-    ? `目录最近成功同步于 ${formatDate(modelCatalog.retrievedAt)} · 匹配 ${modelCatalog.models.length} 个 Claude / GPT 文本模型`
+    ? `目录最近成功同步于 ${formatDate(modelCatalog.retrievedAt)} · 匹配 ${modelCatalog.models.length} 个 Claude / GPT / Gemini 文本模型`
     : modelDataState === "ready" ? "D1 中尚无在线目录快照；点击更新开始首次同步" : "尚未读取在线目录快照";
   const modelDatabaseStatus = modelDataState === "loading"
-    ? "正在从 Cloudflare D1 读取 Claude 与 GPT 文本模型目录…"
+    ? "正在从 Cloudflare D1 读取 Claude、GPT 与 Gemini 文本模型目录…"
     : modelDataState === "ready"
       ? "Cloudflare D1 已连接，在线目录及历史快照已载入"
       : modelDataState === "unavailable"
@@ -493,7 +498,7 @@ function renderModelPage() {
         : "模型目录保存在 Cloudflare D1；打开模型页后自动读取";
   let diffContent = "";
   if (modelCatalogDiff?.firstSync) {
-    diffContent = `<div class="model-diff-note">首次同步已建立 Claude 与 GPT 文本模型目录起点；后续更新会比较新增、目录未返回及名称、价格、上下文变化。</div>`;
+    diffContent = `<div class="model-diff-note">首次同步已建立 Claude、GPT 与 Gemini 文本模型目录起点；后续更新会比较新增、目录未返回及名称、价格、上下文变化。</div>`;
   } else if (modelCatalogDiff) {
     const { added, removed, changed } = modelCatalogDiff;
     const changes = [
@@ -514,14 +519,14 @@ function renderModelPage() {
   const intelligenceFilter = `<form class="model-intelligence-filter" id="model-intelligence-filter"><label for="model-min-intelligence">能力指数大于</label><input type="number" id="model-min-intelligence" min="0" step="any" inputmode="decimal" placeholder="不限" value="${modelMinIntelligence ?? ""}"><button type="submit">应用</button><button type="button" id="reset-model-intelligence">重置</button></form>`;
 
   return `<section class="model-page-content">
-    <header class="page-intro"><div><h1>Claude 与 GPT 模型</h1><p>对比评测能力、每任务成本和性价比</p></div>
+    <header class="page-intro"><div><h1>Claude、GPT 与 Gemini 模型</h1><p>对比评测能力、每任务成本和性价比</p></div>
       <div class="page-meta"><a href="https://artificialanalysis.ai/zh/leaderboards/models" target="_blank" rel="noreferrer">评测来源 · Artificial Analysis ↗</a><strong>${benchmarkRetrievedAt ? escapeHtml(benchmarkRetrievedAt) : modelDataState === "unavailable" ? "评测数据暂不可用" : modelDataState === "ready" ? "暂无评测基准" : "正在读取评测基准"}</strong></div></header>
     <div class="provider-bar"><strong>模型公司</strong><div class="model-filters" role="group" aria-label="按公司筛选模型">${filters}</div></div>
     <section class="model-panel panel scatter-panel"><div class="section-heading"><div><h2>能力与任务成本</h2><p class="section-note">越靠左上，模型能力越高、每任务成本越低。</p></div><details class="model-selector" id="model-selector" ${modelSelectorOpen ? "open" : ""}><summary><span>选择图表模型</span><span id="model-selector-count">${selectedCount} / ${currentProviderCount} 已选</span></summary><div class="model-selector-body"><label class="model-search"><span>搜索模型名称或 ID</span><input type="search" id="model-selector-search" value="${escapeHtml(modelSearchQuery)}" placeholder="输入关键词筛选" autocomplete="off"></label><div class="model-selection-actions"><button type="button" data-model-selection="all">全选</button><button type="button" data-model-selection="none">清空</button></div><div class="model-choice-options" id="model-choice-options">${renderModelChooserOptions(scope)}</div></div></details></div>
-      <div class="plot-meta"><div class="model-legend"><span><i class="anthropic"></i>Claude</span><span><i class="openai"></i>GPT</span></div><span id="model-chart-selection-note">已选 ${selectedCount} 个系列模型 · 图中 ${plottedCount} 个</span></div>
+      <div class="plot-meta"><div class="model-legend">${providers.map(([id, label]) => `<span><i class="${id.toLowerCase()}"></i>${label}</span>`).join("")}</div><span id="model-chart-selection-note">已选 ${selectedCount} 个系列模型 · 图中 ${plottedCount} 个</span></div>
       <div class="model-chart-card"><div class="model-plot"></div></div><p class="section-note">横轴为对数刻度，纵轴随当前数据范围变化。仅绘制至少有两个有效模型的系列。</p></section>
     <section class="model-panel model-ranking"><div class="section-heading model-ranking-heading"><div><h2>模型性价比排名</h2><p class="section-note">性价比指数 = 能力指数 ÷ 每任务成本（美元）</p><p class="model-list-count">显示 ${listedCount} 个（共 ${allModels.length} 个文本模型）</p></div></div>${intelligenceFilter}<div class="model-table-wrap"><table class="model-table"><thead><tr>${sortHeaders}</tr></thead><tbody>${tableRows || ("<tr><td colspan=\"6\" class=\"model-table-empty\">" + (modelDataState === "loading" ? "正在读取模型目录…" : "当前筛选下没有模型") + "</td></tr>")}</tbody></table></div><div class="model-mobile-sort"><label for="model-sort-field">排序</label><span class="model-sort-select-wrap"><select id="model-sort-field">${mobileSortOptions}</select></span><button type="button" id="model-sort-direction" aria-label="切换排序方向，当前${modelSortDirection === "asc" ? "升序" : "降序"}">${modelSortDirection === "asc" ? "升序 ↑" : "降序 ↓"}</button></div><div class="model-mobile-list">${mobileCards || ("<p class=\"model-table-empty\">" + (modelDataState === "loading" ? "正在读取模型目录…" : "当前筛选下没有模型") + "</p>")}</div><p class="model-footnote">评测能力指数与每任务成本来自 Artificial Analysis。性价比指数为本页计算值；缺少当前排序指标的模型排在末尾，尚无评测的文本模型仍会列出。</p></section>
-    <section class="model-panel model-update-panel"><div class="section-heading model-update-heading"><div><h2>在线模型目录更新</h2></div><button type="button" class="model-update-button" id="update-model-catalog" ${modelCatalogLoading || modelDataState === "loading" ? "disabled" : ""}>${modelDataState === "loading" ? `<span class="button-spinner"></span>正在读取` : modelCatalogLoading ? `<span class="button-spinner"></span>正在更新` : "↻ 更新目录"}</button></div><p class="catalog-status"><span class="status-signal ${modelDataState === "ready" ? "ok" : "pending"}"></span>${escapeHtml(modelDatabaseStatus)}</p><p class="catalog-status"><span class="status-signal ${modelCatalog ? "ok" : "pending"}"></span>${escapeHtml(catalogStatus)}</p><p class="catalog-disclaimer">统一数据源：Artificial Analysis 公开模型排行榜，提供模型目录、能力指数、价格、上下文、每任务成本和输出速度；仅保留 Anthropic Claude 与 OpenAI GPT 的标准文本模型，过滤多模态专用、路由和预览变体。</p>${modelCatalogError ? `<div class="data-error model-error" role="alert">${escapeHtml(modelCatalogError.replace(/[。.!?]+$/, ""))}${modelDataState === "ready" ? "。上次成功目录已保留。" : "。在线目录历史当前无法读取。"}</div>` : ""}${modelCatalogDiff ? `<div class="model-diff">${diffContent}</div>` : ""}<p class="model-storage-note">筛选后的在线文本模型、公开价格、上下文信息和同步快照均保存在 Cloudflare D1；更新失败不会覆盖已保存的数据。</p></section>
+    <section class="model-panel model-update-panel"><div class="section-heading model-update-heading"><div><h2>在线模型目录更新</h2></div><button type="button" class="model-update-button" id="update-model-catalog" ${modelCatalogLoading || modelDataState === "loading" ? "disabled" : ""}>${modelDataState === "loading" ? `<span class="button-spinner"></span>正在读取` : modelCatalogLoading ? `<span class="button-spinner"></span>正在更新` : "↻ 更新目录"}</button></div><p class="catalog-status"><span class="status-signal ${modelDataState === "ready" ? "ok" : "pending"}"></span>${escapeHtml(modelDatabaseStatus)}</p><p class="catalog-status"><span class="status-signal ${modelCatalog ? "ok" : "pending"}"></span>${escapeHtml(catalogStatus)}</p><p class="catalog-disclaimer">统一数据源：Artificial Analysis 公开模型排行榜，提供模型目录、能力指数、价格、上下文、每任务成本和输出速度；仅保留 Anthropic Claude、OpenAI GPT 与 Google Gemini 的标准文本模型，过滤多模态专用、路由和预览变体。</p>${modelCatalogError ? `<div class="data-error model-error" role="alert">${escapeHtml(modelCatalogError.replace(/[。.!?]+$/, ""))}${modelDataState === "ready" ? "。上次成功目录已保留。" : "。在线目录历史当前无法读取。"}</div>` : ""}${modelCatalogDiff ? `<div class="model-diff">${diffContent}</div>` : ""}<p class="model-storage-note">筛选后的在线文本模型、公开价格、上下文信息和同步快照均保存在 Cloudflare D1；更新失败不会覆盖已保存的数据。</p></section>
   </section>`;
 }
 
