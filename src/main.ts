@@ -262,10 +262,14 @@ function modelHasScatterData(model: CatalogModel) {
   return model.taskCostUsd != null && model.taskCostUsd > 0 && model.intelligenceIndex != null;
 }
 
+function modelFamilyId(id: string) {
+  return id.toLowerCase().replace(/-(?:xhigh|high|medium|low)$/, "");
+}
+
 function modelSeriesForChart(models: CatalogModel[]) {
   const variants = new Map<string, CatalogModel[]>();
   models.filter(modelHasScatterData).forEach((model) => {
-    const family = model.id.toLowerCase().replace(/-(?:xhigh|high|medium|low)$/, "");
+    const family = modelFamilyId(model.id);
     variants.set(family, [...(variants.get(family) ?? []), model]);
   });
   return [...variants.values()].filter((family) => family.length > 1);
@@ -323,26 +327,11 @@ function renderPriceScatter(models: CatalogModel[], width: number) {
   const seriesLines = series.map((family) => {
     const ordered = [...family].sort((a, b) => (a.taskCostUsd ?? 0) - (b.taskCostUsd ?? 0));
     const points = ordered.map((model) => `${x(model.taskCostUsd ?? 0)},${y(model.intelligenceIndex ?? 0)}`).join(" ");
-    return `<polyline points="${points}" class="model-series-line ${family[0].provider === "Anthropic" ? "anthropic" : "openai"}" aria-hidden="true"/>`;
+    return `<polyline points="${points}" class="model-series-line ${family[0].provider === "Anthropic" ? "anthropic" : "openai"}" data-model-family="${escapeHtml(modelFamilyId(family[0].id))}" aria-hidden="true"/>`;
   }).join("");
-  const byCost = [...chartable].sort((a, b) =>
-    a.taskCostUsd! - b.taskCostUsd! || b.intelligenceIndex! - a.intelligenceIndex!);
-  // For the same budget, consider the highest score first.
-  const frontier: CatalogModel[] = [];
-  let bestScore = -Infinity;
-  for (const model of byCost) {
-    const score = model.intelligenceIndex!;
-    if (score <= bestScore) continue;
-    frontier.push(model);
-    bestScore = score;
-  }
-  const frontierPoints = frontier.map((model) => `${x(model.taskCostUsd!)},${y(model.intelligenceIndex!)}`).join(" ");
-  const frontierLine = frontier.length > 1
-    ? `<polyline points="${frontierPoints}" class="model-frontier-line" aria-hidden="true"/>`
-    : "";
-  const dots = chartable.map((model) => `<circle cx="${x(model.taskCostUsd ?? 0)}" cy="${y(model.intelligenceIndex ?? 0)}" r="5.5" class="model-dot ${model.provider === "Anthropic" ? "anthropic" : "openai"}" tabindex="0" aria-describedby="model-chart-tooltip" aria-label="${escapeHtml(model.name)}，每任务成本 ${formatMoney(model.taskCostUsd)}，能力指数 ${model.intelligenceIndex?.toFixed(1)}，性价比 ${modelCostEfficiency(model)?.toFixed(1)}" data-model-id="${escapeHtml(model.id)}"/>`).join("");
+  const dots = chartable.map((model) => `<circle cx="${x(model.taskCostUsd ?? 0)}" cy="${y(model.intelligenceIndex ?? 0)}" r="5.5" class="model-dot ${model.provider === "Anthropic" ? "anthropic" : "openai"}" tabindex="0" aria-describedby="model-chart-tooltip" aria-label="${escapeHtml(model.name)}，每任务成本 ${formatMoney(model.taskCostUsd)}，能力指数 ${model.intelligenceIndex?.toFixed(1)}，性价比 ${modelCostEfficiency(model)?.toFixed(1)}" data-model-id="${escapeHtml(model.id)}" data-model-family="${escapeHtml(modelFamilyId(model.id))}"/>`).join("");
   const yAxisLabelX = width <= 420 ? 12 : 16;
-  return `<svg class="model-scatter" viewBox="0 0 ${width} ${height}" role="img" aria-label="Claude 与 GPT 模型性价比图。横轴为每任务成本对数刻度，纵轴按当前系列的 Intelligence Index 数据范围显示；仅显示至少两个有效模型的系列。虚线连接当前图中各预算下能力最强的档位。">${grid}${seriesLines}${frontierLine}${dots}<text x="${(pad.left + width - pad.right) / 2}" y="${height - (compact ? 7 : 1)}" text-anchor="middle" class="model-axis-title">每任务成本（美元，对数刻度）</text><text transform="translate(${yAxisLabelX} ${(height - pad.bottom + pad.top) / 2}) rotate(-90)" text-anchor="middle" class="model-axis-title">Intelligence Index（越高越好）</text></svg><div class="model-chart-tooltip" id="model-chart-tooltip" role="tooltip" hidden></div>`;
+  return `<svg class="model-scatter" viewBox="0 0 ${width} ${height}" role="img" aria-label="Claude 与 GPT 模型性价比图。横轴为每任务成本对数刻度，纵轴按当前系列的 Intelligence Index 数据范围显示；仅显示至少两个有效模型的系列。悬停、点按或聚焦圆点可突出同系列。">${grid}${seriesLines}${dots}<text x="${(pad.left + width - pad.right) / 2}" y="${height - (compact ? 7 : 1)}" text-anchor="middle" class="model-axis-title">每任务成本（美元，对数刻度）</text><text transform="translate(${yAxisLabelX} ${(height - pad.bottom + pad.top) / 2}) rotate(-90)" text-anchor="middle" class="model-axis-title">Intelligence Index（越高越好）</text></svg><div class="model-chart-tooltip" id="model-chart-tooltip" role="tooltip" hidden></div>`;
 }
 
 function bindModelChartInteractions() {
@@ -350,11 +339,23 @@ function bindModelChartInteractions() {
   const tooltip = card?.querySelector<HTMLElement>(".model-chart-tooltip");
   if (!card || !tooltip) return;
   const modelsById = new Map(benchmarkModels.map((model) => [model.id, model]));
-  const hideTooltip = () => { tooltip.hidden = true; };
+  const familyElements = card.querySelectorAll<SVGElement>("[data-model-family]");
+  const highlightFamily = (family?: string) => {
+    familyElements.forEach((element) => {
+      const active = family === element.dataset.modelFamily;
+      element.classList.toggle("is-highlighted", active);
+      element.classList.toggle("is-dimmed", family !== undefined && !active);
+    });
+  };
+  const hideTooltip = () => {
+    tooltip.hidden = true;
+    highlightFamily();
+  };
   const showTooltip = (dot: SVGCircleElement) => {
     const model = modelsById.get(dot.dataset.modelId ?? "");
     if (!model) return;
     tooltip.innerHTML = `<strong class="model-tooltip-title">${escapeHtml(model.name)}</strong><span class="model-tooltip-meta">${providerLabel(model.provider)} · ${escapeHtml(model.id)} · ${model.effort ?? "默认推理档"}</span><span class="model-tooltip-row"><span>每任务成本</span><strong>${formatMoney(model.taskCostUsd)}</strong></span><span class="model-tooltip-row"><span>Intelligence Index</span><strong>${model.intelligenceIndex?.toFixed(1) ?? "—"}</strong></span><span class="model-tooltip-row"><span>性价比指数</span><strong>${modelCostEfficiency(model)?.toFixed(2) ?? "—"}</strong></span><span class="model-tooltip-meta">${model.indexEstimated ? "能力指数为估算值" : "能力指数为评测值"}</span>`;
+    highlightFamily(dot.dataset.modelFamily);
     tooltip.hidden = false;
     const cardRect = card.getBoundingClientRect();
     const dotRect = dot.getBoundingClientRect();
@@ -369,10 +370,18 @@ function bindModelChartInteractions() {
   };
   card.querySelectorAll<SVGCircleElement>(".model-dot").forEach((dot) => {
     dot.addEventListener("pointerenter", () => showTooltip(dot));
-    dot.addEventListener("pointerdown", () => showTooltip(dot));
-    dot.addEventListener("pointerleave", () => { if (document.activeElement !== dot) hideTooltip(); });
+    dot.addEventListener("pointerdown", (event) => {
+      if (event.pointerType !== "mouse") dot.focus({ preventScroll: true });
+      showTooltip(dot);
+    });
+    dot.addEventListener("pointerleave", (event) => {
+      if (event.pointerType === "mouse" && !dot.matches(":focus-visible")) hideTooltip();
+    });
     dot.addEventListener("focus", () => showTooltip(dot));
     dot.addEventListener("blur", hideTooltip);
+    dot.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") hideTooltip();
+    });
   });
 }
 
@@ -509,7 +518,7 @@ function renderModelPage() {
       <div class="page-meta"><a href="https://artificialanalysis.ai/zh/leaderboards/models" target="_blank" rel="noreferrer">评测来源 · Artificial Analysis ↗</a><strong>${benchmarkRetrievedAt ? escapeHtml(benchmarkRetrievedAt) : modelDataState === "unavailable" ? "评测数据暂不可用" : modelDataState === "ready" ? "暂无评测基准" : "正在读取评测基准"}</strong></div></header>
     <div class="provider-bar"><strong>模型公司</strong><div class="model-filters" role="group" aria-label="按公司筛选模型">${filters}</div></div>
     <section class="model-panel panel scatter-panel"><div class="section-heading"><div><h2>能力与任务成本</h2><p class="section-note">越靠左上，模型能力越高、每任务成本越低。</p></div><details class="model-selector" id="model-selector" ${modelSelectorOpen ? "open" : ""}><summary><span>选择图表模型</span><span id="model-selector-count">${selectedCount} / ${currentProviderCount} 已选</span></summary><div class="model-selector-body"><label class="model-search"><span>搜索模型名称或 ID</span><input type="search" id="model-selector-search" value="${escapeHtml(modelSearchQuery)}" placeholder="输入关键词筛选" autocomplete="off"></label><div class="model-selection-actions"><button type="button" data-model-selection="all">全选</button><button type="button" data-model-selection="none">清空</button></div><div class="model-choice-options" id="model-choice-options">${renderModelChooserOptions(scope)}</div></div></details></div>
-      <div class="plot-meta"><div class="model-legend"><span><i class="anthropic"></i>Claude</span><span><i class="openai"></i>GPT</span><span><i class="model-frontier-key"></i>各预算最强</span></div><span id="model-chart-selection-note">已选 ${selectedCount} 个系列模型 · 图中 ${plottedCount} 个</span></div>
+      <div class="plot-meta"><div class="model-legend"><span><i class="anthropic"></i>Claude</span><span><i class="openai"></i>GPT</span></div><span id="model-chart-selection-note">已选 ${selectedCount} 个系列模型 · 图中 ${plottedCount} 个</span></div>
       <div class="model-chart-card"><div class="model-plot"></div></div><p class="section-note">横轴为对数刻度，纵轴随当前数据范围变化。仅绘制至少有两个有效模型的系列。</p></section>
     <section class="model-panel model-ranking"><div class="section-heading model-ranking-heading"><div><h2>模型性价比排名</h2><p class="section-note">性价比指数 = 能力指数 ÷ 每任务成本（美元）</p><p class="model-list-count">显示 ${listedCount} 个（共 ${allModels.length} 个文本模型）</p></div></div>${intelligenceFilter}<div class="model-table-wrap"><table class="model-table"><thead><tr>${sortHeaders}</tr></thead><tbody>${tableRows || ("<tr><td colspan=\"6\" class=\"model-table-empty\">" + (modelDataState === "loading" ? "正在读取模型目录…" : "当前筛选下没有模型") + "</td></tr>")}</tbody></table></div><div class="model-mobile-sort"><label for="model-sort-field">排序</label><span class="model-sort-select-wrap"><select id="model-sort-field">${mobileSortOptions}</select></span><button type="button" id="model-sort-direction" aria-label="切换排序方向，当前${modelSortDirection === "asc" ? "升序" : "降序"}">${modelSortDirection === "asc" ? "升序 ↑" : "降序 ↓"}</button></div><div class="model-mobile-list">${mobileCards || ("<p class=\"model-table-empty\">" + (modelDataState === "loading" ? "正在读取模型目录…" : "当前筛选下没有模型") + "</p>")}</div><p class="model-footnote">评测能力指数与每任务成本来自 Artificial Analysis。性价比指数为本页计算值；缺少当前排序指标的模型排在末尾，尚无评测的文本模型仍会列出。</p></section>
     <section class="model-panel model-update-panel"><div class="section-heading model-update-heading"><div><h2>在线模型目录更新</h2></div><button type="button" class="model-update-button" id="update-model-catalog" ${modelCatalogLoading || modelDataState === "loading" ? "disabled" : ""}>${modelDataState === "loading" ? `<span class="button-spinner"></span>正在读取` : modelCatalogLoading ? `<span class="button-spinner"></span>正在更新` : "↻ 更新目录"}</button></div><p class="catalog-status"><span class="status-signal ${modelDataState === "ready" ? "ok" : "pending"}"></span>${escapeHtml(modelDatabaseStatus)}</p><p class="catalog-status"><span class="status-signal ${modelCatalog ? "ok" : "pending"}"></span>${escapeHtml(catalogStatus)}</p><p class="catalog-disclaimer">统一数据源：Artificial Analysis 公开模型排行榜，提供模型目录、能力指数、价格、上下文、每任务成本和输出速度；仅保留 Anthropic Claude 与 OpenAI GPT 的标准文本模型，过滤多模态专用、路由和预览变体。</p>${modelCatalogError ? `<div class="data-error model-error" role="alert">${escapeHtml(modelCatalogError.replace(/[。.!?]+$/, ""))}${modelDataState === "ready" ? "。上次成功目录已保留。" : "。在线目录历史当前无法读取。"}</div>` : ""}${modelCatalogDiff ? `<div class="model-diff">${diffContent}</div>` : ""}<p class="model-storage-note">筛选后的在线文本模型、公开价格、上下文信息和同步快照均保存在 Cloudflare D1；更新失败不会覆盖已保存的数据。</p></section>
