@@ -232,6 +232,14 @@ td { border-top: 1px solid var(--line); font-size: 14px; }
 .model-selection-actions button { appearance: none; min-height: 34px; border: 1px solid #e1e8e1; border-radius: 6px; padding: 0 9px; color: #58715f; background: #f7faf7; font: inherit; font-size: 11px; cursor: pointer; }
 .model-selection-actions button:hover { border-color: #b9cdbb; background: #eef5ef; }
 .model-choice-options { display: grid; max-height: 250px; overflow: auto; overscroll-behavior: contain; border-top: 1px solid #edf1ed; }
+.model-family-heading { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 8px 5px; color: #243f31; background: #f0f5f0; font-size: 13px; font-weight: 650; cursor: pointer; }
+.model-family-heading input { appearance: none; display: grid; width: 17px; height: 17px; place-items: center; margin: 0; border: 1px solid #9caf9e; border-radius: 4px; background: #fff; flex: 0 0 auto; cursor: pointer; }
+.model-family-heading input:checked,.model-family-heading input:indeterminate { border-color: #4f8060; background: #4f8060; }
+.model-family-heading input:checked::after { content: "✓"; color: #fff; font-size: 11px; line-height: 1; }
+.model-family-heading input:indeterminate::after { content: "−"; color: #fff; font-size: 14px; line-height: 1; }
+.model-family-heading input:focus-visible { outline: 3px solid #a8cbb2; outline-offset: 2px; }
+.model-family-heading small { margin-left: auto; color: #536b5a; font-size: 11px; font-weight: 500; white-space: nowrap; }
+.model-family-choices { margin-left: 14px; border-left: 1px solid #d8e4da; padding-left: 8px; }
 .model-choice { display: grid; grid-template-columns: 18px minmax(0,1fr); align-items: center; gap: 2px 8px; min-height: 46px; border-bottom: 1px solid #f0f3f0; padding: 6px 2px; cursor: pointer; }
 .model-choice input { appearance: none; display: grid; width: 17px; height: 17px; place-items: center; grid-row: span 2; margin: 0; border: 1px solid #bccabd; border-radius: 4px; background: #fff; cursor: pointer; }
 .model-choice input::after { content: "✓"; color: #fff; font-size: 11px; line-height: 1; transform: scale(0); }
@@ -256,7 +264,7 @@ td { border-top: 1px solid var(--line); font-size: 14px; }
 .model-table td.efficiency-value, .model-mobile-stats .efficiency-value { color: var(--green); font-weight: 700; }
 .model-list-count, .model-footnote { margin-top: 7px; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .model-selector summary, .model-choice span, .model-search input { font-size: 13px; }
-.model-choice small { color: var(--muted); font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+.model-choice small { color: #4f6558; font-family: "Segoe UI", sans-serif; font-size: 12px; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
 .model-choice { padding-block: 7px; }
 .model-grid { stroke: #e4eae5; stroke-width: 1; }
 .model-axis-title { fill: var(--muted); font: 12px "Segoe UI", sans-serif; }

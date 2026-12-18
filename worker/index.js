@@ -260,7 +260,7 @@ async function publicModelStore(db, currentSnapshotId = null) {
     readCatalogSnapshot(db, previousSnapshot),
   ]);
   const history = currentSnapshot
-    ? await db.prepare(`SELECT m.*, s.retrieved_at FROM model_catalog_models m
+    ? await db.prepare(`SELECT m.* FROM model_catalog_models m
         JOIN model_catalog_snapshots s ON s.id = m.snapshot_id
         WHERE s.source = ? AND s.id < ?
           AND NOT EXISTS (SELECT 1 FROM model_catalog_models current
@@ -273,10 +273,7 @@ async function publicModelStore(db, currentSnapshotId = null) {
       .bind(MODEL_CATALOG_SOURCE, currentSnapshot.id, currentSnapshot.id, currentSnapshot.id)
       .all()
     : { results: [] };
-  const historicalModels = history.results.map((row) => ({
-    ...mapCatalogRow(row),
-    retrievedAt: row.retrieved_at,
-  }));
+  const historicalModels = history.results.map(mapCatalogRow);
   const baselineData = baselineRow ? parseJson(baselineRow.models_json, null) : null;
   const baselineModels = Array.isArray(baselineData)
     ? baselineData
