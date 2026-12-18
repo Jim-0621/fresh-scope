@@ -259,21 +259,6 @@ async function publicModelStore(db, currentSnapshotId = null) {
     readCatalogSnapshot(db, currentSnapshot),
     readCatalogSnapshot(db, previousSnapshot),
   ]);
-  const history = currentSnapshot
-    ? await db.prepare(`SELECT m.* FROM model_catalog_models m
-        JOIN model_catalog_snapshots s ON s.id = m.snapshot_id
-        WHERE s.source = ? AND s.id < ?
-          AND NOT EXISTS (SELECT 1 FROM model_catalog_models current
-            WHERE current.snapshot_id = ? AND current.model_id = m.model_id)
-          AND NOT EXISTS (SELECT 1 FROM model_catalog_models newer
-            JOIN model_catalog_snapshots ns ON ns.id = newer.snapshot_id
-            WHERE ns.source = s.source AND ns.id < ? AND ns.id > s.id
-              AND newer.model_id = m.model_id)
-        ORDER BY m.provider, m.name`)
-      .bind(MODEL_CATALOG_SOURCE, currentSnapshot.id, currentSnapshot.id, currentSnapshot.id)
-      .all()
-    : { results: [] };
-  const historicalModels = history.results.map(mapCatalogRow);
   const baselineData = baselineRow ? parseJson(baselineRow.models_json, null) : null;
   const baselineModels = Array.isArray(baselineData)
     ? baselineData
@@ -288,7 +273,7 @@ async function publicModelStore(db, currentSnapshotId = null) {
     : null;
   if (currentCatalog) baseline = baselineFromCatalog(currentCatalog);
 
-  return { baseline, currentCatalog, previousCatalog, historicalModels, storage: "cloudflare-d1" };
+  return { baseline, currentCatalog, previousCatalog, storage: "cloudflare-d1" };
 }
 
 async function fetchModelCatalog() {

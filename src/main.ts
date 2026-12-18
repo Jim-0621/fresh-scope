@@ -54,7 +54,7 @@ type BenchmarkModel = {
   outputTokensPerSecond: number | null;
 };
 type ModelBaseline = { source: string; sourceUrl: string; retrievedAt: string; models: BenchmarkModel[] };
-type ModelStore = { baseline: ModelBaseline | null; currentCatalog: ModelCatalog | null; previousCatalog: ModelCatalog | null; historicalModels?: CatalogModel[]; storage: string };
+type ModelStore = { baseline: ModelBaseline | null; currentCatalog: ModelCatalog | null; previousCatalog: ModelCatalog | null; storage: string };
 
 const root = document.querySelector<HTMLDivElement>("#app")!;
 function chartLayout(width: number) {
@@ -104,7 +104,6 @@ let modelMinIntelligence = typeof savedFilters.modelMinIntelligence === "number"
 let excludedChartModelIds = new Set(Array.isArray(savedFilters.excludedChartModelIds)
   ? savedFilters.excludedChartModelIds.filter((id): id is string => typeof id === "string").map((id) => id.toLowerCase())
   : []);
-let historicalModels: CatalogModel[] = [];
 let modelSelectorOpen = false;
 let modelSearchQuery = typeof savedFilters.modelSearchQuery === "string" ? savedFilters.modelSearchQuery.slice(0, 120) : "";
 let modelCatalog: ModelCatalog | null = null;
@@ -208,14 +207,14 @@ function isStandardClientModelSlug(slug: string, name = "") {
 }
 
 function modelsForRanking() {
-  if (!modelCatalog?.models.length) return [...benchmarkModels, ...historicalModels];
+  if (!modelCatalog?.models.length) return benchmarkModels;
   const benchmarkBySlug = new Map(benchmarkModels.map((model) => [model.id.toLowerCase(), model]));
   const current = modelCatalog.models.map((model) => {
     const slug = model.id.toLowerCase().split("/")[1] ?? model.id.toLowerCase();
     const benchmark = benchmarkBySlug.get(slug);
     return benchmark ? { ...model, ...benchmark, id: model.id, name: benchmark.name } : model;
   });
-  return [...current, ...historicalModels];
+  return current;
 }
 
 function modelCostEfficiency(model: CatalogModel) {
@@ -985,8 +984,6 @@ function applyModelStore(result: ModelStore) {
     timePerTaskSeconds: model.timePerTaskSeconds,
     outputTokensPerSecond: model.outputTokensPerSecond,
   }));
-  historicalModels = filterClientModels(result.historicalModels ?? [])
-    .filter((model) => model.reasoning !== false);
   modelCatalog = result.currentCatalog ? { ...result.currentCatalog, models: filterClientModels(result.currentCatalog.models) } : null;
   modelCatalogDiff = modelCatalog ? compareModelCatalog(result.previousCatalog, modelCatalog) : null;
   modelDataState = "ready";
