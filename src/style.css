@@ -150,7 +150,15 @@ td { border-top: 1px solid var(--line); font-size: 14px; }
 .plot-meta { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .model-selector { position: relative; width: 350px; max-width: 100%; }
 .model-plot { width: 100%; }
-.model-intelligence-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; font-size: 13px; color: var(--muted); }
+.model-intelligence-filter { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin-top: 14px; font-size: 13px; color: var(--muted); }
+.ranking-filter-field { display: grid; min-width: 0; gap: 6px; }
+.ranking-name-field { flex: 1 1 180px; max-width: 280px; }
+.ranking-select-wrap { position: relative; }
+.ranking-select-wrap::after { position: absolute; top: 50%; right: 12px; color: #6f8372; content: "⌄"; pointer-events: none; transform: translateY(-60%); }
+.model-intelligence-filter select { appearance: none; min-width: 115px; min-height: 40px; border: 1px solid #dce5dc; border-radius: 7px; padding: 0 32px 0 10px; color: #35483d; background: #fff; font: inherit; cursor: pointer; }
+.model-intelligence-filter .ranking-name-field input { width: 100%; }
+.model-intelligence-filter select:focus-visible,.model-intelligence-filter input:focus-visible,.model-intelligence-filter button:focus-visible { outline: 3px solid #a8cbb2; outline-offset: 2px; }
+.ranking-filter-actions { display: flex; gap: 8px; }
 .model-table-wrap { margin-top: 14px; }
 .model-mobile-list, .model-mobile-sort { display: none; }
 .model-update-panel { padding: 20px; }
@@ -320,8 +328,9 @@ td { border-top: 1px solid var(--line); font-size: 14px; }
   .history-card td[data-fuel-label] { grid-row: 2; text-align: left; }
   .history-card td[data-fuel-label]::before { content: attr(data-fuel-label); display: block; margin-bottom: 4px; font-size: 11px; color: var(--muted); }
   .table-foot { flex-wrap: wrap; }
-  .model-intelligence-filter input { min-width: 65px; flex: 1; }
-  .model-intelligence-filter label { flex-basis: 100%; }
+  .ranking-filter-field { flex: 1 1 calc(50% - 10px); max-width: none; }
+  .ranking-filter-field select,.model-intelligence-filter .ranking-filter-field input { width: 100%; min-width: 0; }
+  .ranking-filter-actions { flex: 1 1 100%; }
   .model-table-wrap { display: none; }
   .model-mobile-sort { display: flex; width: 100%; align-items: center; gap: 8px; margin-top: 16px; color: #718076; font-size: 12px; }
   .model-mobile-sort label { flex: 0 0 auto; }

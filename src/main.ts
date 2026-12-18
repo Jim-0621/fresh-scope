@@ -71,6 +71,8 @@ type FilterPreferences = {
   year: string;
   fuel: "price_92" | "price_95" | "price_0";
   modelProvider: "all" | ModelProvider;
+  rankingProvider: "all" | ModelProvider;
+  rankingQuery: string;
   excludedChartModelIds: string[];
   modelSearchQuery: string;
   modelSortKey: ModelSortKey;
@@ -94,6 +96,8 @@ let fuelData: FuelData = { events: [], lastSuccessAt: null };
 let loadError: string | null = null;
 let activePage: "fuel" | "models" = window.location.hash === "#models" ? "models" : "fuel";
 let selectedModelProvider: FilterPreferences["modelProvider"] = savedFilters.modelProvider && Object.hasOwn(modelProviders, savedFilters.modelProvider) ? savedFilters.modelProvider : "all";
+let rankingProvider: FilterPreferences["rankingProvider"] = savedFilters.rankingProvider && Object.hasOwn(modelProviders, savedFilters.rankingProvider) ? savedFilters.rankingProvider : "all";
+let rankingQuery = typeof savedFilters.rankingQuery === "string" ? savedFilters.rankingQuery.slice(0, 120) : "";
 let modelSortKey: ModelSortKey = modelSortKeys.includes(savedFilters.modelSortKey as ModelSortKey) ? savedFilters.modelSortKey! : "efficiency";
 let modelSortDirection: ModelSortDirection = savedFilters.modelSortDirection === "asc" ? "asc" : "desc";
 let modelMinIntelligence = typeof savedFilters.modelMinIntelligence === "number" && Number.isFinite(savedFilters.modelMinIntelligence) && savedFilters.modelMinIntelligence >= 0 ? savedFilters.modelMinIntelligence : null;
@@ -118,6 +122,8 @@ function saveFilterPreferences() {
       year: selectedYear,
       fuel: selectedFuel,
       modelProvider: selectedModelProvider,
+      rankingProvider,
+      rankingQuery,
       excludedChartModelIds: [...excludedChartModelIds],
       modelSearchQuery,
       modelSortKey,
@@ -517,7 +523,8 @@ function renderModelPage() {
   const scope = modelsForSelectedProvider();
   const selected = scope.filter(isModelSelected);
   const listed = sortModelsForRanking(allModels.filter((model) =>
-    (selectedModelProvider === "all" || model.provider === selectedModelProvider) &&
+    (rankingProvider === "all" || model.provider === rankingProvider) &&
+    (!rankingQuery.trim() || `${model.name} ${model.id}`.toLowerCase().includes(rankingQuery.trim().toLowerCase())) &&
     (modelMinIntelligence == null || (model.intelligenceIndex != null && model.intelligenceIndex > modelMinIntelligence))));
   const sortColumns: { key: ModelSortKey; label: string; header: string }[] = [
     { key: "name", label: "模型 / 推理档", header: "模型 / 推理档" },
@@ -569,12 +576,12 @@ function renderModelPage() {
   const selectedCount = selected.length;
   const plottedCount = modelSeriesForChart(selected).flat().length;
   const listedCount = listed.length;
-  const intelligenceFilter = `<form class="model-intelligence-filter" id="model-intelligence-filter"><label for="model-min-intelligence">能力指数大于</label><input type="number" id="model-min-intelligence" min="0" step="any" inputmode="decimal" placeholder="不限" value="${modelMinIntelligence ?? ""}"><button type="submit">应用</button><button type="button" id="reset-model-intelligence">重置</button></form>`;
+  const intelligenceFilter = `<form class="model-intelligence-filter" id="model-intelligence-filter"><label class="ranking-filter-field" for="ranking-provider"><span>公司</span><span class="ranking-select-wrap"><select id="ranking-provider"><option value="all">全部</option>${providers.map(([id, label]) => `<option value="${id}" ${rankingProvider === id ? "selected" : ""}>${label}</option>`).join("")}</select></span></label><label class="ranking-filter-field ranking-name-field" for="ranking-query"><span>模型</span><input type="search" id="ranking-query" placeholder="输入名称或 ID" maxlength="120" value="${escapeHtml(rankingQuery)}"></label><label class="ranking-filter-field ranking-index-field" for="model-min-intelligence"><span>能力指数大于</span><input type="number" id="model-min-intelligence" min="0" step="any" inputmode="decimal" placeholder="不限" value="${modelMinIntelligence ?? ""}"></label><div class="ranking-filter-actions"><button type="submit">应用</button><button type="button" id="reset-model-intelligence">重置</button></div></form>`;
 
   return `<section class="model-page-content">
     <header class="page-intro"><div><h1>Claude、GPT 与 Gemini 模型</h1><p>对比评测能力、每任务成本和性价比</p></div>
       <div class="page-meta"><a href="https://artificialanalysis.ai/zh/leaderboards/models" target="_blank" rel="noreferrer">评测来源 · Artificial Analysis ↗</a><strong>${benchmarkRetrievedAt ? escapeHtml(benchmarkRetrievedAt) : modelDataState === "unavailable" ? "评测数据暂不可用" : modelDataState === "ready" ? "暂无评测基准" : "正在读取评测基准"}</strong></div></header>
-    <div class="provider-bar"><strong>模型公司</strong><div class="model-filters" role="group" aria-label="按公司筛选模型">${filters}</div></div>
+    <div class="provider-bar"><strong>图表公司</strong><div class="model-filters" role="group" aria-label="按公司筛选图表">${filters}</div></div>
     <section class="model-panel panel scatter-panel"><div class="section-heading"><div><h2>能力与任务成本</h2><p class="section-note">越靠左上，模型能力越高、每任务成本越低。</p></div><details class="model-selector" id="model-selector" ${modelSelectorOpen ? "open" : ""}><summary><span>选择图表模型</span><span id="model-selector-count">${selectedCount} / ${currentProviderCount} 已选</span></summary><div class="model-selector-body"><label class="model-search"><span>搜索模型名称或 ID</span><input type="search" id="model-selector-search" value="${escapeHtml(modelSearchQuery)}" placeholder="输入关键词筛选" autocomplete="off"></label><div class="model-selection-actions"><button type="button" data-model-selection="all">全选</button><button type="button" data-model-selection="none">清空</button></div><div class="model-choice-options" id="model-choice-options">${renderModelChooserOptions(scope)}</div></div></details></div>
       <div class="plot-meta"><div class="model-legend">${providers.map(([id, label]) => `<span><i class="${id.toLowerCase()}"></i>${label}</span>`).join("")}</div><span id="model-chart-selection-note">已选 ${selectedCount} 个系列模型 · 图中 ${plottedCount} 个</span></div>
       <div class="model-chart-card"><div class="model-plot"></div></div><p class="section-note">横轴为对数刻度，纵轴随当前数据范围变化。仅绘制至少有两个有效模型的系列。</p></section>
@@ -897,12 +904,17 @@ function render() {
     event.preventDefault();
     const input = root.querySelector<HTMLInputElement>("#model-min-intelligence")!;
     if (!input.reportValidity()) return;
+    const provider = root.querySelector<HTMLSelectElement>("#ranking-provider")!.value;
+    rankingProvider = Object.hasOwn(modelProviders, provider) ? provider as ModelProvider : "all";
+    rankingQuery = root.querySelector<HTMLInputElement>("#ranking-query")!.value.slice(0, 120);
     modelMinIntelligence = input.value === "" ? null : input.valueAsNumber;
     saveFilterPreferences();
     render();
     root.querySelector<HTMLInputElement>("#model-min-intelligence")?.focus({ preventScroll: true });
   });
   root.querySelector<HTMLButtonElement>("#reset-model-intelligence")?.addEventListener("click", () => {
+    rankingProvider = "all";
+    rankingQuery = "";
     modelMinIntelligence = null;
     saveFilterPreferences();
     render();
