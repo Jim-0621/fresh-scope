@@ -148,7 +148,7 @@ td { border-top: 1px solid var(--line); font-size: 14px; }
 .fuel-tab.selected, .model-filter.selected { color: white; background: var(--green); }
 .year-tab.selected { color: var(--green); background: white; box-shadow: 0 1px 4px #203e2a20; }
 .plot-meta { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); flex-wrap: wrap; }
-.model-selector { position: relative; width: 240px; }
+.model-selector { position: relative; width: 350px; max-width: 100%; }
 .model-plot { width: 100%; }
 .model-intelligence-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; font-size: 13px; color: var(--muted); }
 .model-table-wrap { margin-top: 14px; }
@@ -231,7 +231,7 @@ td { border-top: 1px solid var(--line); font-size: 14px; }
 .model-selection-actions { display: flex; gap: 8px; margin: 9px 0; }
 .model-selection-actions button { appearance: none; min-height: 34px; border: 1px solid #e1e8e1; border-radius: 6px; padding: 0 9px; color: #58715f; background: #f7faf7; font: inherit; font-size: 11px; cursor: pointer; }
 .model-selection-actions button:hover { border-color: #b9cdbb; background: #eef5ef; }
-.model-choice-options { display: grid; max-height: 250px; overflow: auto; overscroll-behavior: contain; border-top: 1px solid #edf1ed; }
+.model-choice-options { display: grid; max-height: min(420px, 50vh); overflow: auto; overscroll-behavior: contain; border-top: 1px solid #edf1ed; }
 .model-family-heading { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 8px 5px; color: #243f31; background: #f0f5f0; font-size: 13px; font-weight: 650; cursor: pointer; }
 .model-family-heading input { appearance: none; display: grid; width: 17px; height: 17px; place-items: center; margin: 0; border: 1px solid #9caf9e; border-radius: 4px; background: #fff; flex: 0 0 auto; cursor: pointer; }
 .model-family-heading input:checked,.model-family-heading input:indeterminate { border-color: #4f8060; background: #4f8060; }
@@ -241,13 +241,12 @@ td { border-top: 1px solid var(--line); font-size: 14px; }
 .model-family-heading small { margin-left: auto; color: #536b5a; font-size: 11px; font-weight: 500; white-space: nowrap; }
 .model-family-choices { margin-left: 14px; border-left: 1px solid #d8e4da; padding-left: 8px; }
 .model-choice { display: grid; grid-template-columns: 18px minmax(0,1fr); align-items: center; gap: 2px 8px; min-height: 46px; border-bottom: 1px solid #f0f3f0; padding: 6px 2px; cursor: pointer; }
-.model-choice input { appearance: none; display: grid; width: 17px; height: 17px; place-items: center; grid-row: span 2; margin: 0; border: 1px solid #bccabd; border-radius: 4px; background: #fff; cursor: pointer; }
+.model-choice input { appearance: none; display: grid; width: 17px; height: 17px; place-items: center; margin: 0; border: 1px solid #bccabd; border-radius: 4px; background: #fff; cursor: pointer; }
 .model-choice input::after { content: "✓"; color: #fff; font-size: 11px; line-height: 1; transform: scale(0); }
 .model-choice input:checked { border-color: #4f8060; background: #4f8060; }
 .model-choice input:checked::after { transform: scale(1); }
 .model-choice input:focus-visible { outline: 3px solid #a8cbb2; outline-offset: 2px; }
 .model-choice span { overflow: hidden; color: #405448; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.model-choice small { overflow: hidden; color: #929e95; font-family: "DM Mono",monospace; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .model-choice-empty { margin: 0; padding: 14px 4px; color: #87938a; font-size: 12px; }
 .model-list-count { margin-top: 5px; color: #87938a; font-size: 12px; }
 .model-table { min-width: 780px; }
@@ -264,7 +263,6 @@ td { border-top: 1px solid var(--line); font-size: 14px; }
 .model-table td.efficiency-value, .model-mobile-stats .efficiency-value { color: var(--green); font-weight: 700; }
 .model-list-count, .model-footnote { margin-top: 7px; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .model-selector summary, .model-choice span, .model-search input { font-size: 13px; }
-.model-choice small { color: #4f6558; font-family: "Segoe UI", sans-serif; font-size: 12px; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
 .model-choice { padding-block: 7px; }
 .model-grid { stroke: #e4eae5; stroke-width: 1; }
 .model-axis-title { fill: var(--muted); font: 12px "Segoe UI", sans-serif; }

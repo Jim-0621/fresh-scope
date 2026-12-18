@@ -417,7 +417,7 @@ function renderModelChooserOptions(models: CatalogModel[]) {
   return [...families.entries()].map(([family, items]) => {
     const name = items[0].name.replace(/\s*\([^()]*\)\s*$/, "");
     const selected = items.filter(isModelSelected).length;
-    const choices = items.map((model) => `<label class="model-choice"><input type="checkbox" data-model-choice="${escapeHtml(model.id)}" ${isModelSelected(model) ? "checked" : ""}><span>${escapeHtml(model.name)}</span><small>${providerLabel(model.provider)} · ${escapeHtml(model.id)}</small></label>`).join("");
+    const choices = items.map((model) => `<label class="model-choice"><input type="checkbox" data-model-choice="${escapeHtml(model.id)}" ${isModelSelected(model) ? "checked" : ""}><span>${escapeHtml(model.name)}</span></label>`).join("");
     return `<div class="model-choice-family"><label class="model-family-heading"><input type="checkbox" data-model-family-choice="${escapeHtml(family)}" ${selected === items.length ? "checked" : ""}><span>${escapeHtml(name)}</span><small>${selected} / ${items.length}</small></label><div class="model-family-choices">${choices}</div></div>`;
   }).join("");
 }
