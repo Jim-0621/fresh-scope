@@ -284,7 +284,7 @@ function modelHasScatterData(model: CatalogModel) {
 }
 
 function modelFamilyId(id: string) {
-  return id.toLowerCase().replace(/-(?:xhigh|high|medium|low)$/, "");
+  return id.toLowerCase().replace(/-(?:xhigh|high|medium|low|persistent)$/, "");
 }
 
 function modelSeriesForChart(models: CatalogModel[]) {

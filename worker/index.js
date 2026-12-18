@@ -56,7 +56,7 @@ function mapCatalogRow(row) {
 }
 
 function modelEffort(name) {
-  return String(name ?? "").match(/\b(xhigh|high|medium|low|max)\b/i)?.[1].toLowerCase() ?? null;
+  return String(name ?? "").match(/\b(xhigh|high|medium|low|max|persistent)\b/i)?.[1].toLowerCase() ?? null;
 }
 
 function leaderboardModelSlug(model) {
@@ -64,7 +64,7 @@ function leaderboardModelSlug(model) {
   if (typeof model?.release?.slug !== "string") return "";
 
   const releaseSlug = model.release.slug.toLowerCase();
-  const effort = model.suffix?.match(/^(xhigh|high|medium|low|max)(?:, Default Fallback)?$/i)?.[1].toLowerCase();
+  const effort = model.suffix?.match(/^(xhigh|high|medium|low|max|persistent)(?:, Default Fallback)?$/i)?.[1].toLowerCase();
   // Keep the identifiers used by older snapshots and saved chart selections.
   // GPT-OSS used the bare slug for its high setting. Most families use max.
   const defaultEffort = /^gpt-oss-(20b|120b)$/.test(releaseSlug) ? "high" : "max";
