@@ -576,7 +576,7 @@ function renderModelPage() {
   const selectedCount = selected.length;
   const plottedCount = modelSeriesForChart(selected).flat().length;
   const listedCount = listed.length;
-  const intelligenceFilter = `<form class="model-intelligence-filter" id="model-intelligence-filter"><label class="ranking-filter-field" for="ranking-provider"><span>公司</span><span class="ranking-select-wrap"><select id="ranking-provider"><option value="all">全部</option>${providers.map(([id, label]) => `<option value="${id}" ${rankingProvider === id ? "selected" : ""}>${label}</option>`).join("")}</select></span></label><label class="ranking-filter-field ranking-name-field" for="ranking-query"><span>模型</span><input type="search" id="ranking-query" placeholder="输入名称或 ID" maxlength="120" value="${escapeHtml(rankingQuery)}"></label><label class="ranking-filter-field ranking-index-field" for="model-min-intelligence"><span>能力指数大于</span><input type="number" id="model-min-intelligence" min="0" step="any" inputmode="decimal" placeholder="不限" value="${modelMinIntelligence ?? ""}"></label><div class="ranking-filter-actions"><button type="submit">应用</button><button type="button" id="reset-model-intelligence">重置</button></div></form>`;
+  const intelligenceFilter = `<form class="model-intelligence-filter" id="model-intelligence-filter"><div class="ranking-filter-field"><span id="ranking-provider-label">公司</span><div class="ranking-select-wrap"><input type="hidden" id="ranking-provider" value="${rankingProvider}"><button type="button" class="ranking-provider-trigger" id="ranking-provider-trigger" aria-labelledby="ranking-provider-label ranking-provider-value" aria-haspopup="listbox" aria-expanded="false" aria-controls="ranking-provider-options"><span id="ranking-provider-value">${rankingProvider === "all" ? "全部" : modelProviders[rankingProvider]}</span><span class="ranking-provider-chevron" aria-hidden="true">⌄</span></button><div class="ranking-provider-options" id="ranking-provider-options" role="listbox" aria-labelledby="ranking-provider-label" hidden>${[{id: "all", label: "全部"}, ...providers.map(([id, label]) => ({id, label}))].map(({id, label}) => `<button type="button" role="option" data-ranking-provider="${id}" aria-selected="${rankingProvider === id}"><span>${label}</span><span class="ranking-provider-check" aria-hidden="true">✓</span></button>`).join("")}</div></div></div><label class="ranking-filter-field ranking-name-field" for="ranking-query"><span>模型</span><input type="search" id="ranking-query" placeholder="输入名称或 ID" maxlength="120" value="${escapeHtml(rankingQuery)}"></label><label class="ranking-filter-field ranking-index-field" for="model-min-intelligence"><span>能力指数大于</span><input type="number" id="model-min-intelligence" min="0" step="any" inputmode="decimal" placeholder="不限" value="${modelMinIntelligence ?? ""}"></label><div class="ranking-filter-actions"><button type="submit">应用</button><button type="button" id="reset-model-intelligence">重置</button></div></form>`;
 
   return `<section class="model-page-content">
     <header class="page-intro"><div><h1>Claude、GPT 与 Gemini 模型</h1><p>对比评测能力、每任务成本和性价比</p></div>
@@ -900,11 +900,55 @@ function render() {
     setModelSort(modelSortKey, modelSortDirection === "asc" ? "desc" : "asc", "#model-sort-direction");
   });
   bindModelDirectoryControls(modelsForSelectedProvider());
+  const providerTrigger = root.querySelector<HTMLButtonElement>("#ranking-provider-trigger");
+  const providerOptions = root.querySelector<HTMLElement>("#ranking-provider-options");
+  const providerInput = root.querySelector<HTMLInputElement>("#ranking-provider");
+  const providerValue = root.querySelector<HTMLElement>("#ranking-provider-value");
+  const closeProviderOptions = () => {
+    if (!providerOptions || !providerTrigger) return;
+    providerOptions.hidden = true;
+    providerTrigger.setAttribute("aria-expanded", "false");
+  };
+  providerTrigger?.addEventListener("click", () => {
+    if (!providerOptions) return;
+    const opening = providerOptions.hidden;
+    providerOptions.hidden = !opening;
+    providerTrigger.setAttribute("aria-expanded", String(opening));
+    if (opening) providerOptions.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
+  });
+  providerOptions?.querySelectorAll<HTMLButtonElement>("[data-ranking-provider]").forEach((option) => {
+    option.addEventListener("click", () => {
+      if (!providerInput || !providerValue) return;
+      providerInput.value = option.dataset.rankingProvider ?? "all";
+      providerValue.textContent = option.querySelector("span")?.textContent ?? "全部";
+      providerOptions.querySelectorAll<HTMLButtonElement>("[data-ranking-provider]").forEach((item) => {
+        item.setAttribute("aria-selected", String(item === option));
+      });
+      closeProviderOptions();
+      providerTrigger?.focus();
+    });
+    option.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeProviderOptions();
+        providerTrigger?.focus();
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const options = [...providerOptions.querySelectorAll<HTMLButtonElement>("[data-ranking-provider]")];
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        options[(options.indexOf(option) + direction + options.length) % options.length]?.focus();
+      }
+    });
+  });
+  providerTrigger?.closest(".ranking-select-wrap")?.addEventListener("focusout", (event) => {
+    const next = event.relatedTarget;
+    if (!(next instanceof Node) || !providerTrigger.closest(".ranking-select-wrap")?.contains(next)) closeProviderOptions();
+  });
   root.querySelector<HTMLFormElement>("#model-intelligence-filter")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const input = root.querySelector<HTMLInputElement>("#model-min-intelligence")!;
     if (!input.reportValidity()) return;
-    const provider = root.querySelector<HTMLSelectElement>("#ranking-provider")!.value;
+    const provider = root.querySelector<HTMLInputElement>("#ranking-provider")!.value;
     rankingProvider = Object.hasOwn(modelProviders, provider) ? provider as ModelProvider : "all";
     rankingQuery = root.querySelector<HTMLInputElement>("#ranking-query")!.value.slice(0, 120);
     modelMinIntelligence = input.value === "" ? null : input.valueAsNumber;

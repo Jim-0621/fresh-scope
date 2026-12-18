@@ -154,8 +154,16 @@ td { border-top: 1px solid var(--line); font-size: 14px; }
 .ranking-filter-field { display: grid; min-width: 0; gap: 6px; }
 .ranking-name-field { flex: 1 1 180px; max-width: 280px; }
 .ranking-select-wrap { position: relative; }
-.ranking-select-wrap::after { position: absolute; top: 50%; right: 12px; color: #6f8372; content: "⌄"; pointer-events: none; transform: translateY(-60%); }
-.model-intelligence-filter select { appearance: none; min-width: 115px; min-height: 40px; border: 1px solid #dce5dc; border-radius: 7px; padding: 0 32px 0 10px; color: #35483d; background: #fff; font: inherit; cursor: pointer; }
+.model-intelligence-filter .ranking-provider-trigger { display: flex; width: 132px; align-items: center; justify-content: space-between; gap: 14px; border-color: #dce5dc; padding: 0 12px; color: #35483d; text-align: left; }
+.ranking-provider-chevron { color: #688171; font-size: 17px; line-height: 1; transition: transform .15s; }
+.ranking-provider-trigger[aria-expanded="true"] .ranking-provider-chevron { transform: rotate(180deg); }
+.ranking-provider-options { position: absolute; z-index: 25; top: calc(100% + 6px); left: 0; right: 0; display: grid; gap: 3px; border: 1px solid #dce7dc; border-radius: 9px; padding: 5px; background: #fff; box-shadow: 0 10px 24px #193c2924; }
+.ranking-provider-options[hidden] { display: none; }
+.model-intelligence-filter .ranking-provider-options button { display: flex; width: 100%; min-height: 37px; align-items: center; justify-content: space-between; border: 0; border-radius: 6px; padding: 0 9px; color: #405a49; background: transparent; text-align: left; }
+.model-intelligence-filter .ranking-provider-options button:hover,.model-intelligence-filter .ranking-provider-options button:focus-visible { color: #24593e; background: #edf5ef; }
+.model-intelligence-filter .ranking-provider-options button[aria-selected="true"] { color: #23613e; background: #e8f2e9; font-weight: 650; }
+.ranking-provider-check { visibility: hidden; color: #397d55; }
+[aria-selected="true"] > .ranking-provider-check { visibility: visible; }
 .model-intelligence-filter .ranking-name-field input { width: 100%; }
 .model-intelligence-filter select:focus-visible,.model-intelligence-filter input:focus-visible,.model-intelligence-filter button:focus-visible { outline: 3px solid #a8cbb2; outline-offset: 2px; }
 .ranking-filter-actions { display: flex; gap: 8px; }
@@ -329,7 +337,7 @@ td { border-top: 1px solid var(--line); font-size: 14px; }
   .history-card td[data-fuel-label]::before { content: attr(data-fuel-label); display: block; margin-bottom: 4px; font-size: 11px; color: var(--muted); }
   .table-foot { flex-wrap: wrap; }
   .ranking-filter-field { flex: 1 1 calc(50% - 10px); max-width: none; }
-  .ranking-filter-field select,.model-intelligence-filter .ranking-filter-field input { width: 100%; min-width: 0; }
+  .ranking-filter-field select,.model-intelligence-filter .ranking-filter-field input,.model-intelligence-filter .ranking-provider-trigger { width: 100%; min-width: 0; }
   .ranking-filter-actions { flex: 1 1 100%; }
   .model-table-wrap { display: none; }
   .model-mobile-sort { display: flex; width: 100%; align-items: center; gap: 8px; margin-top: 16px; color: #718076; font-size: 12px; }
