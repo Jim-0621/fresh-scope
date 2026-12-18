@@ -256,7 +256,7 @@ td { border-top: 1px solid var(--line); font-size: 14px; }
 .model-table td.efficiency-value, .model-mobile-stats .efficiency-value { color: var(--green); font-weight: 700; }
 .model-list-count, .model-footnote { margin-top: 7px; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .model-selector summary, .model-choice span, .model-search input { font-size: 13px; }
-.model-choice small { color: var(--muted); font-size: 11px; }
+.model-choice small { color: var(--muted); font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
 .model-choice { padding-block: 7px; }
 .model-grid { stroke: #e4eae5; stroke-width: 1; }
 .model-axis-title { fill: var(--muted); font: 12px "Segoe UI", sans-serif; }

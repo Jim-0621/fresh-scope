@@ -34,6 +34,8 @@ type CatalogModel = {
   timePerTaskSeconds?: number | null;
   outputTokensPerSecond?: number | null;
   raw?: Record<string, unknown> | null;
+  retrievedAt?: string;
+  historical?: boolean;
 };
 type ModelCatalog = { source: string; retrievedAt: string; models: CatalogModel[] };
 type BenchmarkModel = {
@@ -53,7 +55,7 @@ type BenchmarkModel = {
   outputTokensPerSecond: number | null;
 };
 type ModelBaseline = { source: string; sourceUrl: string; retrievedAt: string; models: BenchmarkModel[] };
-type ModelStore = { baseline: ModelBaseline | null; currentCatalog: ModelCatalog | null; previousCatalog: ModelCatalog | null; storage: string };
+type ModelStore = { baseline: ModelBaseline | null; currentCatalog: ModelCatalog | null; previousCatalog: ModelCatalog | null; historicalModels?: CatalogModel[]; storage: string };
 
 const root = document.querySelector<HTMLDivElement>("#app")!;
 function chartLayout(width: number) {
@@ -71,6 +73,7 @@ type FilterPreferences = {
   fuel: "price_92" | "price_95" | "price_0";
   modelProvider: "all" | ModelProvider;
   excludedChartModelIds: string[];
+  includedHistoricalModelIds: string[];
   modelSearchQuery: string;
   modelSortKey: ModelSortKey;
   modelSortDirection: ModelSortDirection;
@@ -99,6 +102,10 @@ let modelMinIntelligence = typeof savedFilters.modelMinIntelligence === "number"
 let excludedChartModelIds = new Set(Array.isArray(savedFilters.excludedChartModelIds)
   ? savedFilters.excludedChartModelIds.filter((id): id is string => typeof id === "string").map((id) => id.toLowerCase())
   : []);
+let includedHistoricalModelIds = new Set(Array.isArray(savedFilters.includedHistoricalModelIds)
+  ? savedFilters.includedHistoricalModelIds.filter((id): id is string => typeof id === "string").map((id) => id.toLowerCase())
+  : []);
+let historicalModels: CatalogModel[] = [];
 let modelSelectorOpen = false;
 let modelSearchQuery = typeof savedFilters.modelSearchQuery === "string" ? savedFilters.modelSearchQuery.slice(0, 120) : "";
 let modelCatalog: ModelCatalog | null = null;
@@ -117,6 +124,7 @@ function saveFilterPreferences() {
       fuel: selectedFuel,
       modelProvider: selectedModelProvider,
       excludedChartModelIds: [...excludedChartModelIds],
+      includedHistoricalModelIds: [...includedHistoricalModelIds],
       modelSearchQuery,
       modelSortKey,
       modelSortDirection,
@@ -253,12 +261,24 @@ function setModelSort(key: ModelSortKey, direction: ModelSortDirection, focusSel
 }
 
 function modelsForSelectedProvider() {
-  const providerModels = benchmarkModels.filter((model) => selectedModelProvider === "all" || model.provider === selectedModelProvider);
+  const providerModels = [...benchmarkModels, ...historicalModels].filter((model) => selectedModelProvider === "all" || model.provider === selectedModelProvider);
   return modelSeriesForChart(providerModels).flat();
 }
 
 function modelsSelectedForChart() {
-  return modelsForSelectedProvider().filter((model) => !excludedChartModelIds.has(model.id.toLowerCase()));
+  return modelsForSelectedProvider().filter(isModelSelected);
+}
+
+function isModelSelected(model: CatalogModel) {
+  const id = model.id.toLowerCase();
+  return model.historical ? includedHistoricalModelIds.has(id) : !excludedChartModelIds.has(id);
+}
+
+function setModelSelected(model: CatalogModel, selected: boolean) {
+  const id = model.id.toLowerCase();
+  const set = model.historical ? includedHistoricalModelIds : excludedChartModelIds;
+  if (selected === Boolean(model.historical)) set.add(id);
+  else set.delete(id);
 }
 
 function modelHasScatterData(model: CatalogModel) {
@@ -275,7 +295,7 @@ function modelSeriesForChart(models: CatalogModel[]) {
     const family = modelFamilyId(model.id);
     variants.set(family, [...(variants.get(family) ?? []), model]);
   });
-  return [...variants.values()].filter((family) => family.length > 1);
+  return [...variants.values()];
 }
 
 function renderPriceScatter(models: CatalogModel[], width: number) {
@@ -284,7 +304,7 @@ function renderPriceScatter(models: CatalogModel[], width: number) {
   if (!chartable.length) {
     const message = modelDataState === "loading"
       ? "正在载入 Claude、GPT 与 Gemini 评测数据…"
-      : modelDataState === "unavailable" ? "暂时无法读取评测数据" : !benchmarkModels.length ? "暂无可绘制的评测数据" : models.length ? "请至少选择同一系列中两个有能力指数和任务成本的模型。" : "请在上方选择要显示的模型。";
+      : modelDataState === "unavailable" ? "暂时无法读取评测数据" : !benchmarkModels.length ? "暂无可绘制的评测数据" : models.length ? "所选模型暂无完整评测数据。" : "请在上方选择要显示的模型。";
     return `<div class="model-chart-empty">${message}</div>`;
   }
 
@@ -334,14 +354,14 @@ function renderPriceScatter(models: CatalogModel[], width: number) {
   }).join("");
   const dots = chartable.map((model) => `<circle cx="${x(model.taskCostUsd ?? 0)}" cy="${y(model.intelligenceIndex ?? 0)}" r="5.5" class="model-dot ${model.provider.toLowerCase()}" tabindex="0" aria-describedby="model-chart-tooltip" aria-label="${escapeHtml(model.name)}，每任务成本 ${formatMoney(model.taskCostUsd)}，能力指数 ${model.intelligenceIndex?.toFixed(1)}，性价比 ${modelCostEfficiency(model)?.toFixed(1)}" data-model-id="${escapeHtml(model.id)}" data-model-family="${escapeHtml(modelFamilyId(model.id))}"/>`).join("");
   const yAxisLabelX = width <= 420 ? 12 : 16;
-  return `<svg class="model-scatter" viewBox="0 0 ${width} ${height}" role="img" aria-label="Claude、GPT 与 Gemini 模型性价比图。横轴为每任务成本对数刻度，纵轴按当前系列的 Intelligence Index 数据范围显示；仅显示至少两个有效模型的系列。悬停、点按或聚焦圆点可突出同系列。">${grid}${seriesLines}${dots}<text x="${(pad.left + width - pad.right) / 2}" y="${height - (compact ? 7 : 1)}" text-anchor="middle" class="model-axis-title">每任务成本（美元，对数刻度）</text><text transform="translate(${yAxisLabelX} ${(height - pad.bottom + pad.top) / 2}) rotate(-90)" text-anchor="middle" class="model-axis-title">Intelligence Index（越高越好）</text></svg><div class="model-chart-tooltip" id="model-chart-tooltip" role="tooltip" hidden></div>`;
+  return `<svg class="model-scatter" viewBox="0 0 ${width} ${height}" role="img" aria-label="Claude、GPT 与 Gemini 模型性价比图。横轴为每任务成本对数刻度，纵轴按当前系列的 Intelligence Index 数据范围显示；展示有能力指数和任务成本的模型。悬停、点按或聚焦圆点可突出同系列。">${grid}${seriesLines}${dots}<text x="${(pad.left + width - pad.right) / 2}" y="${height - (compact ? 7 : 1)}" text-anchor="middle" class="model-axis-title">每任务成本（美元，对数刻度）</text><text transform="translate(${yAxisLabelX} ${(height - pad.bottom + pad.top) / 2}) rotate(-90)" text-anchor="middle" class="model-axis-title">Intelligence Index（越高越好）</text></svg><div class="model-chart-tooltip" id="model-chart-tooltip" role="tooltip" hidden></div>`;
 }
 
 function bindModelChartInteractions() {
   const card = root.querySelector<HTMLElement>(".model-chart-card");
   const tooltip = card?.querySelector<HTMLElement>(".model-chart-tooltip");
   if (!card || !tooltip) return;
-  const modelsById = new Map(benchmarkModels.map((model) => [model.id, model]));
+  const modelsById = new Map([...benchmarkModels, ...historicalModels].map((model) => [model.id, model]));
   const familyElements = card.querySelectorAll<SVGElement>("[data-model-family]");
   const highlightFamily = (family?: string) => {
     familyElements.forEach((element) => {
@@ -357,7 +377,7 @@ function bindModelChartInteractions() {
   const showTooltip = (dot: SVGCircleElement) => {
     const model = modelsById.get(dot.dataset.modelId ?? "");
     if (!model) return;
-    tooltip.innerHTML = `<strong class="model-tooltip-title">${escapeHtml(model.name)}</strong><span class="model-tooltip-meta">${providerLabel(model.provider)} · ${escapeHtml(model.id)} · ${model.effort ?? "默认推理档"}</span><span class="model-tooltip-row"><span>每任务成本</span><strong>${formatMoney(model.taskCostUsd)}</strong></span><span class="model-tooltip-row"><span>Intelligence Index</span><strong>${model.intelligenceIndex?.toFixed(1) ?? "—"}</strong></span><span class="model-tooltip-row"><span>性价比指数</span><strong>${modelCostEfficiency(model)?.toFixed(2) ?? "—"}</strong></span><span class="model-tooltip-meta">${model.indexEstimated ? "能力指数为估算值" : "能力指数为评测值"}</span>`;
+    tooltip.innerHTML = `<strong class="model-tooltip-title">${escapeHtml(model.name)}</strong><span class="model-tooltip-meta">${providerLabel(model.provider)} · ${escapeHtml(model.id)} · ${model.effort ?? "默认推理档"}${model.historical ? ` · 历史数据：${escapeHtml(formatDate(model.retrievedAt ?? null))}` : ""}</span><span class="model-tooltip-row"><span>每任务成本</span><strong>${formatMoney(model.taskCostUsd)}</strong></span><span class="model-tooltip-row"><span>Intelligence Index</span><strong>${model.intelligenceIndex?.toFixed(1) ?? "—"}</strong></span><span class="model-tooltip-row"><span>性价比指数</span><strong>${modelCostEfficiency(model)?.toFixed(2) ?? "—"}</strong></span><span class="model-tooltip-meta">${model.indexEstimated ? "能力指数为估算值" : "能力指数为评测值"}</span>`;
     highlightFamily(dot.dataset.modelFamily);
     tooltip.hidden = false;
     const cardRect = card.getBoundingClientRect();
@@ -396,12 +416,12 @@ function searchedChartModels(models: CatalogModel[]) {
 function renderModelChooserOptions(models: CatalogModel[]) {
   const filtered = searchedChartModels(models);
   if (!filtered.length) return `<p class="model-choice-empty">没有找到匹配的模型。</p>`;
-  return filtered.map((model) => `<label class="model-choice"><input type="checkbox" data-model-choice="${escapeHtml(model.id)}" ${excludedChartModelIds.has(model.id.toLowerCase()) ? "" : "checked"}><span>${escapeHtml(model.name)}</span><small>${providerLabel(model.provider)} · ${escapeHtml(model.id)}</small></label>`).join("");
+  return filtered.map((model) => `<label class="model-choice"><input type="checkbox" data-model-choice="${escapeHtml(model.id)}" ${isModelSelected(model) ? "checked" : ""}><span>${escapeHtml(model.name)}</span><small>${providerLabel(model.provider)} · ${escapeHtml(model.id)}${model.historical ? ` · 历史 · ${escapeHtml(formatDate(model.retrievedAt ?? null))}` : ""}</small></label>`).join("");
 }
 
 function updateModelChartSelectionCount() {
   const scope = modelsForSelectedProvider();
-  const selected = scope.filter((model) => !excludedChartModelIds.has(model.id.toLowerCase()));
+  const selected = scope.filter(isModelSelected);
   const selectedCount = selected.length;
   const plottedCount = modelSeriesForChart(selected).flat().length;
   const count = root.querySelector<HTMLElement>("#model-selector-count");
@@ -436,13 +456,12 @@ function bindModelDirectoryControls(scope: CatalogModel[]) {
   root.querySelectorAll<HTMLButtonElement>("[data-model-selection]").forEach((button) => button.addEventListener("click", () => {
     const includeAll = button.dataset.modelSelection === "all";
     searchedChartModels(scope).forEach((model) => {
-      const id = model.id.toLowerCase();
-      if (includeAll) excludedChartModelIds.delete(id);
-      else excludedChartModelIds.add(id);
+      setModelSelected(model, includeAll);
     });
     saveFilterPreferences();
     root.querySelectorAll<HTMLInputElement>("[data-model-choice]").forEach((input) => {
-      input.checked = !excludedChartModelIds.has(input.dataset.modelChoice!.toLowerCase());
+      const model = scope.find((item) => item.id.toLowerCase() === input.dataset.modelChoice!.toLowerCase());
+      if (model) input.checked = isModelSelected(model);
     });
     refreshModelChart();
   }));
@@ -452,8 +471,9 @@ function bindModelChoiceInputs() {
   root.querySelectorAll<HTMLInputElement>("[data-model-choice]").forEach((input) => input.addEventListener("change", () => {
     const id = input.dataset.modelChoice?.toLowerCase();
     if (!id) return;
-    if (input.checked) excludedChartModelIds.delete(id);
-    else excludedChartModelIds.add(id);
+    const model = modelsForSelectedProvider().find((item) => item.id.toLowerCase() === id);
+    if (!model) return;
+    setModelSelected(model, input.checked);
     saveFilterPreferences();
     refreshModelChart();
   }));
@@ -462,7 +482,7 @@ function bindModelChoiceInputs() {
 function renderModelPage() {
   const allModels = modelsForRanking();
   const scope = modelsForSelectedProvider();
-  const selected = scope.filter((model) => !excludedChartModelIds.has(model.id.toLowerCase()));
+  const selected = scope.filter(isModelSelected);
   const listed = sortModelsForRanking(allModels.filter((model) =>
     (selectedModelProvider === "all" || model.provider === selectedModelProvider) &&
     (modelMinIntelligence == null || (model.intelligenceIndex != null && model.intelligenceIndex > modelMinIntelligence))));
@@ -524,7 +544,7 @@ function renderModelPage() {
     <div class="provider-bar"><strong>模型公司</strong><div class="model-filters" role="group" aria-label="按公司筛选模型">${filters}</div></div>
     <section class="model-panel panel scatter-panel"><div class="section-heading"><div><h2>能力与任务成本</h2><p class="section-note">越靠左上，模型能力越高、每任务成本越低。</p></div><details class="model-selector" id="model-selector" ${modelSelectorOpen ? "open" : ""}><summary><span>选择图表模型</span><span id="model-selector-count">${selectedCount} / ${currentProviderCount} 已选</span></summary><div class="model-selector-body"><label class="model-search"><span>搜索模型名称或 ID</span><input type="search" id="model-selector-search" value="${escapeHtml(modelSearchQuery)}" placeholder="输入关键词筛选" autocomplete="off"></label><div class="model-selection-actions"><button type="button" data-model-selection="all">全选</button><button type="button" data-model-selection="none">清空</button></div><div class="model-choice-options" id="model-choice-options">${renderModelChooserOptions(scope)}</div></div></details></div>
       <div class="plot-meta"><div class="model-legend">${providers.map(([id, label]) => `<span><i class="${id.toLowerCase()}"></i>${label}</span>`).join("")}</div><span id="model-chart-selection-note">已选 ${selectedCount} 个系列模型 · 图中 ${plottedCount} 个</span></div>
-      <div class="model-chart-card"><div class="model-plot"></div></div><p class="section-note">横轴为对数刻度，纵轴随当前数据范围变化。仅绘制至少有两个有效模型的系列。</p></section>
+      <div class="model-chart-card"><div class="model-plot"></div></div><p class="section-note">横轴为对数刻度，纵轴随当前数据范围变化。展示有能力指数和任务成本的模型。</p></section>
     <section class="model-panel model-ranking"><div class="section-heading model-ranking-heading"><div><h2>模型性价比排名</h2><p class="section-note">性价比指数 = 能力指数 ÷ 每任务成本（美元）</p><p class="model-list-count">显示 ${listedCount} 个（共 ${allModels.length} 个文本模型）</p></div></div>${intelligenceFilter}<div class="model-table-wrap"><table class="model-table"><thead><tr>${sortHeaders}</tr></thead><tbody>${tableRows || ("<tr><td colspan=\"6\" class=\"model-table-empty\">" + (modelDataState === "loading" ? "正在读取模型目录…" : "当前筛选下没有模型") + "</td></tr>")}</tbody></table></div><div class="model-mobile-sort"><label for="model-sort-field">排序</label><span class="model-sort-select-wrap"><select id="model-sort-field">${mobileSortOptions}</select></span><button type="button" id="model-sort-direction" aria-label="切换排序方向，当前${modelSortDirection === "asc" ? "升序" : "降序"}">${modelSortDirection === "asc" ? "升序 ↑" : "降序 ↓"}</button></div><div class="model-mobile-list">${mobileCards || ("<p class=\"model-table-empty\">" + (modelDataState === "loading" ? "正在读取模型目录…" : "当前筛选下没有模型") + "</p>")}</div><p class="model-footnote">评测能力指数与每任务成本来自 Artificial Analysis。性价比指数为本页计算值；缺少当前排序指标的模型排在末尾，尚无评测的文本模型仍会列出。</p></section>
     <section class="model-panel model-update-panel"><div class="section-heading model-update-heading"><div><h2>在线模型目录更新</h2></div><button type="button" class="model-update-button" id="update-model-catalog" ${modelCatalogLoading || modelDataState === "loading" ? "disabled" : ""}>${modelDataState === "loading" ? `<span class="button-spinner"></span>正在读取` : modelCatalogLoading ? `<span class="button-spinner"></span>正在更新` : "↻ 更新目录"}</button></div><p class="catalog-status"><span class="status-signal ${modelDataState === "ready" ? "ok" : "pending"}"></span>${escapeHtml(modelDatabaseStatus)}</p><p class="catalog-status"><span class="status-signal ${modelCatalog ? "ok" : "pending"}"></span>${escapeHtml(catalogStatus)}</p><p class="catalog-disclaimer">统一数据源：Artificial Analysis 公开模型排行榜，提供模型目录、能力指数、价格、上下文、每任务成本和输出速度；仅保留 Anthropic Claude、OpenAI GPT 与 Google Gemini 的标准文本模型，过滤多模态专用、路由和预览变体。</p>${modelCatalogError ? `<div class="data-error model-error" role="alert">${escapeHtml(modelCatalogError.replace(/[。.!?]+$/, ""))}${modelDataState === "ready" ? "。上次成功目录已保留。" : "。在线目录历史当前无法读取。"}</div>` : ""}${modelCatalogDiff ? `<div class="model-diff">${diffContent}</div>` : ""}<p class="model-storage-note">筛选后的在线文本模型、公开价格、上下文信息和同步快照均保存在 Cloudflare D1；更新失败不会覆盖已保存的数据。</p></section>
   </section>`;
@@ -876,6 +896,9 @@ function applyModelStore(result: ModelStore) {
     timePerTaskSeconds: model.timePerTaskSeconds,
     outputTokensPerSecond: model.outputTokensPerSecond,
   }));
+  historicalModels = filterClientModels(result.historicalModels ?? [])
+    .filter((model) => model.reasoning !== false)
+    .map((model) => ({ ...model, id: model.id.split("/").at(-1)!, historical: true }));
   modelCatalog = result.currentCatalog ? { ...result.currentCatalog, models: filterClientModels(result.currentCatalog.models) } : null;
   modelCatalogDiff = modelCatalog ? compareModelCatalog(result.previousCatalog, modelCatalog) : null;
   modelDataState = "ready";
